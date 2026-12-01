@@ -269,10 +269,16 @@
 			reg = <0x0 0x11036000 0x0 0x1000>;
 			#clock-cells = <1>;
 		};
+		ifr_bus: syscon@1002c000 {
+			compatible = "mediatek,mt6897-ifr_bus", "syscon";
+			reg = <0x0 0x1002c000 0x0 0x1000>;
+		};
 		scpsys: syscon@1c001000 {
 			compatible = "mediatek,mt6897-scpsys", "syscon";
 			reg = <0x0 0x1c001000 0x0 0x1000>;
 			#power-domain-cells = <1>;
+			/* bus protection of the conn domain lives in ifr-bus */
+			infracfg = <&ifr_bus>;
 		};
 
 		disp_pwm0: pwm@1100e000 {
