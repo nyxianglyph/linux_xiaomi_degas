@@ -7,9 +7,10 @@
  * Stage S1: boot to an initramfs shell over USB (ACM/RNDIS), log to pstore.
  * There is no MT6897 topckgen/pinctrl clock driver yet, so every clock is a
  * fixed placeholder and nothing that LK left running may be gated:
- * clk_ignore_unused keeps the clock core away from the hardware and
- * pd_ignore_unused keeps genpd from switching off the UFS/USB MTCMOS domains
- * the mt6897 scpsys driver registers. The panel runs in DSI command mode, so
+ * clk_ignore_unused keeps the clock core away from the hardware. The mt6897
+ * scpsys driver only registers the conn domain (registered off), so genpd
+ * never owns the UFS/USB MTCMOS that LK leaves on. The panel runs in DSI
+ * command mode, so
  * a simple-framebuffer would never reach the glass; there is no fbcon here.
  */
 
@@ -38,7 +39,7 @@
 		 * which unpack over the built-in initramfs and bring their own
 		 * /init, hence the distinct /degasinit.
 		 */
-		bootargs = "console=tty0 ignore_loglevel printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused deferred_probe_timeout=30 rdinit=/degasinit";
+		bootargs = "console=tty0 ignore_loglevel printk.devkmsg=on log_buf_len=2M clk_ignore_unused deferred_probe_timeout=30 rdinit=/degasinit";
 	};
 
 	/* USB 3.3V rail: LK powers it for fastboot and leaves it on. */
