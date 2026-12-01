@@ -60,13 +60,31 @@
 #include <linux/pm_domain.h>
 #include <linux/slab.h>
 
+#include <dt-bindings/power/mediatek,mt6897-power.h>
+
 #include "scpsys.h"
 #include "mtk-scpsys.h"
 
-enum {
-	MT6897_POWER_DOMAIN_CONN = 0,
-	MT6897_POWER_DOMAIN_NR,
-};
+#define MT6897_POWER_DOMAIN_NR	(MT6897_POWER_DOMAIN_OVL1_SHUTDOWN + 1)
+
+/*
+ * The display domains are switched through the hardware voter (hwv) and
+ * carry no software bus protection. LK leaves them on for its splash, so they
+ * register as off (BYPASS_INIT_ON): nothing is voted at probe, and the unused
+ * domain pass never touches them. A consumer powers them on through genpd.
+ */
+#define MT6897_HWV_DOMAIN(_name, _shift, _clk) {		\
+		.name = _name,					\
+		.hwv_set_ofs = 0x0198,				\
+		.hwv_clr_ofs = 0x019C,				\
+		.hwv_done_ofs = 0x141C,				\
+		.hwv_en_ofs = 0x1410,				\
+		.hwv_set_sta_ofs = 0x146C,			\
+		.hwv_clr_sta_ofs = 0x1470,			\
+		.hwv_shift = _shift,				\
+		.basic_clk_name = {_clk},			\
+		.caps = MTK_SCPD_HWV_OPS | MTK_SCPD_BYPASS_INIT_ON, \
+	}
 
 /* Aligned with vendor caps = 0x180 */
 #define MT6897_CONN_CAPS	(MTK_SCPD_BYPASS_INIT_ON | MTK_SCPD_IS_PWR_CON_ON)
@@ -100,17 +118,31 @@ static const struct scp_domain_data scp_domain_data_mt6897[] = {
 		.caps = MT6897_CONN_CAPS,
 		.bp_table = MT6897_CONN_BP_TABLE,
 	},
+	[MT6897_POWER_DOMAIN_MM_INFRA] =
+		MT6897_HWV_DOMAIN("mm_infra", 0, "mm_infra"),
+	[MT6897_POWER_DOMAIN_DIS0_SHUTDOWN] =
+		MT6897_HWV_DOMAIN("dis0_shutdown", 3, "disp"),
+	[MT6897_POWER_DOMAIN_DIS1_SHUTDOWN] =
+		MT6897_HWV_DOMAIN("dis1_shutdown", 4, "disp1"),
+	[MT6897_POWER_DOMAIN_OVL0_SHUTDOWN] =
+		MT6897_HWV_DOMAIN("ovl0_shutdown", 5, "ovl"),
+	[MT6897_POWER_DOMAIN_OVL1_SHUTDOWN] =
+		MT6897_HWV_DOMAIN("ovl1_shutdown", 6, "ovl1"),
 };
 
-/*
- * None of the 25 entries of vendor scp_subdomain_mt6897_spm has parent = 1
- * => conn is a root domain and takes part in no subdomain relation.
- */
+/* conn is a root domain; the display chain hangs off mm_infra. */
+static const struct scp_subdomain scp_subdomain_mt6897[] = {
+	{MT6897_POWER_DOMAIN_MM_INFRA, MT6897_POWER_DOMAIN_DIS0_SHUTDOWN},
+	{MT6897_POWER_DOMAIN_MM_INFRA, MT6897_POWER_DOMAIN_DIS1_SHUTDOWN},
+	{MT6897_POWER_DOMAIN_DIS0_SHUTDOWN, MT6897_POWER_DOMAIN_OVL0_SHUTDOWN},
+	{MT6897_POWER_DOMAIN_DIS1_SHUTDOWN, MT6897_POWER_DOMAIN_OVL1_SHUTDOWN},
+};
+
 static const struct scp_soc_data mt6897_data = {
 	.domains = scp_domain_data_mt6897,
 	.num_domains = MT6897_POWER_DOMAIN_NR,
-	.subdomains = NULL,
-	.num_subdomains = 0,
+	.subdomains = scp_subdomain_mt6897,
+	.num_subdomains = ARRAY_SIZE(scp_subdomain_mt6897),
 	.regs = {
 		.pwr_sta_offs = 0xFB0,
 		.pwr_sta2nd_offs = 0xFB4,
@@ -131,8 +163,9 @@ static const struct of_device_id of_scpsys_match_tbl[] = {
 static int mt6897_scpsys_probe(struct platform_device *pdev)
 {
 	const struct scp_soc_data *soc;
+	const struct scp_subdomain *sd;
 	struct scp *scp;
-	int ret;
+	int i, ret;
 
 	soc = of_device_get_match_data(&pdev->dev);
 	if (!soc) {
@@ -151,6 +184,14 @@ static int mt6897_scpsys_probe(struct platform_device *pdev)
 	ret = mtk_register_power_domains(pdev, scp, soc->num_domains);
 	if (ret)
 		return ret;
+
+	for (i = 0, sd = soc->subdomains; i < soc->num_subdomains; i++, sd++) {
+		ret = pm_genpd_add_subdomain(scp->pd_data.domains[sd->origin],
+					     scp->pd_data.domains[sd->subdomain]);
+		if (ret)
+			dev_err(&pdev->dev, "failed to add subdomain %d -> %d: %d\n",
+				sd->origin, sd->subdomain, ret);
+	}
 
 	dev_info(&pdev->dev, "MT6897-SCPSYS: registered %d power domains\n",
 		 soc->num_domains);
