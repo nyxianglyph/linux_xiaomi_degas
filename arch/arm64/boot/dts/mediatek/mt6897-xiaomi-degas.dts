@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-only OR MIT
+/*
+ * MT6897 (Dimensity 8300-Ultra) Xiaomi 14T board
+ *
+ * Codename: degas
+ *
+ * Stage S1: boot to an initramfs shell over USB (ACM/RNDIS), log to pstore.
+ * There is no MT6897 topckgen/pinctrl clock driver yet, so every clock is a
+ * fixed placeholder and nothing that LK left running may be gated:
+ * clk_ignore_unused keeps the clock core away from the hardware and
+ * pd_ignore_unused keeps genpd from switching off the UFS/USB MTCMOS domains
+ * the mt6897 scpsys driver registers. The panel runs in DSI command mode, so
+ * a simple-framebuffer would never reach the glass; there is no fbcon here.
+ */
+
+/dts-v1/;
+#include "mt6897.dtsi"
+#include "mt6897-xiaomi-degas-reserved.dtsi"
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/gpio/gpio.h>
+
+/ {
+	model = "Xiaomi 14T";
+	chassis-type = "handset";
+	compatible = "xiaomi,degas", "mediatek,mt6897";
+
+	aliases {
+		serial0 = &uart0;
+		i2c5 = &i2c5;
+		i2c7 = &i2c7;
+	};
+
+	chosen {
+		/*
+		 * Re-read from this embedded DTB by setup_arch(); LK's own
+		 * cmdline only contributes its ramoops.* geometry.
+		 * LK still appends the stock vendor_boot/init_boot ramdisks,
+		 * which unpack over the built-in initramfs and bring their own
+		 * /init, hence the distinct /degasinit.
+		 */
+		bootargs = "console=tty0 ignore_loglevel printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused deferred_probe_timeout=30 rdinit=/degasinit";
+	};
+
+	/* USB 3.3V rail: LK powers it for fastboot and leaves it on. */
+	vusb33: regulator-vusb33 {
+		compatible = "regulator-fixed";
+		regulator-name = "vusb33";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		regulator-always-on;
+	};
+};
+
+&uart0 {
+	/* No exposed UART on degas; kept for earlycon experiments only. */
+	status = "disabled";
+};
+
+&watchdog {
+	status = "okay";
+};
+
+&spmi {
+	status = "okay";
+};
+
+&ufsphy {
+	status = "okay";
+};
+
+&ufshci {
+	status = "okay";
+};
+
+&u2phy0 {
+	status = "okay";
+};
+
+&u2port0 {
+	clocks = <&clk26m>;
+	clock-names = "ref";
+	/* PHY tuning from the stock degas DTB */
+	mediatek,eye-vrt = <0x05>;
+	mediatek,rx-sqth = <0x02>;
+	mediatek,discth = <0x09>;
+};
+
+&u3port0 {
+	clocks = <&clk26m>;
+	clock-names = "ref";
+};
+
+&ssusb {
+	status = "okay";
+	dr_mode = "peripheral";
+	maximum-speed = "high-speed";
+	phys = <&u2port0 PHY_TYPE_USB2>;
+	clocks = <&clk26m>;
+	clock-names = "sys_ck";
+	vusb33-supply = <&vusb33>;
+	mediatek,force-vbus;
+};

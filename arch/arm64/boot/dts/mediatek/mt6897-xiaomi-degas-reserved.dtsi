@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * PLACEHOLDER. Replace with the output of tools/fdt2reserved.py run on the
+ * live FDT (/sys/firmware/fdt) of a running degas. Without the fixed
+ * ATF/TEE/GZ/SCP/SSPM/connsys regions the kernel would hand firmware-owned
+ * DRAM to the page allocator. The packaging script refuses any DTB that
+ * still carries the property below.
+ */
+
+/ {
+	degas,reserved-memory-placeholder;
+
+	memory {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x40000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+	};
+};
