@@ -306,6 +306,11 @@
 			reg = <0x0 0x1c013000 0x0 0x1000>;
 			#clock-cells = <1>;
 		};
+		imp_iic_wrap_n: syscon@11f02000 {
+			compatible = "mediatek,mt6897-imp_iic_wrap_n", "syscon";
+			reg = <0x0 0x11f02000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
 		imp_iic_wrap_en: syscon@11b74000 {
 			compatible = "mediatek,mt6897-imp_iic_wrap_en", "syscon";
 			reg = <0x0 0x11b74000 0x0 0x1000>;

@@ -20,6 +20,10 @@
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/clock/mt6897-clk.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/mfd/mt6375.h>
+#include <dt-bindings/phy/phy.h>
+#include <dt-bindings/usb/pd.h>
 
 / {
 	model = "Xiaomi 14T";
@@ -110,10 +114,7 @@
 
 &ssusb {
 	status = "okay";
-	/*
-	 * No Type-C driver yet: the role switch only exists to put the PHY
-	 * and IPPC into the device role, force-vbus stands in for VBUS detect.
-	 */
+	/* The MT6375 TCPC drives the data role and reports VBUS. */
 	dr_mode = "otg";
 	usb-role-switch;
 	role-switch-default-mode = "peripheral";
@@ -122,7 +123,116 @@
 	clocks = <&clk26m>;
 	clock-names = "sys_ck";
 	vusb33-supply = <&vusb33>;
-	mediatek,force-vbus;
+
+	port {
+		mtu3_hs_role_sw: endpoint {
+			remote-endpoint = <&typec_con_hs>;
+		};
+	};
+};
+
+/* MT6375 charger + Type-C port controller; TCPM owns attach and power role. */
+&i2c5 {
+	clocks = <&imp_iic_wrap_n CLK_IMPN_AP_CLOCK_I2C5>,
+		 <&pericfg CLK_PERAOP_DMA_BCLK>;
+	clock-frequency = <1000000>;
+	status = "okay";
+
+	mt6375: pmic@34 {
+		compatible = "mediatek,mt6375";
+		reg = <0x34>;
+		interrupt-parent = <&pio>;
+		interrupts = <7 IRQ_TYPE_LEVEL_LOW>;
+		interrupt-controller;
+		#interrupt-cells = <1>;
+		wakeup-source;
+
+		mt6375_adc: adc {
+			compatible = "mediatek,mt6375-adc";
+			#io-channel-cells = <1>;
+		};
+
+		mt6375_chg: chg {
+			compatible = "mediatek,mt6375-chg";
+			phys = <&u2port0 PHY_TYPE_USB2>;
+			phy-names = "usb2-phy";
+			usb = <&ssusb>;
+			interrupts = <0x00 0x01 0x08 0x0b 0x17
+				      0x1f 0x12 0x13 0x1b 0x2b>;
+			interrupt-names = "fl_pwr_rdy", "fl_detach", "fl_vbus_ov",
+					  "fl_chg_tout", "fl_wdt", "fl_bc12_dn",
+					  "fl_aicc_done", "fl_pe_done",
+					  "fl_batpro_done", "adc_vbat_mon_ov";
+			/* CHGVIN, VSYS, VBAT, IBUS, IBAT, TEMPJC, TS, USBDP, USBDM, VREFTS */
+			io-channels = <&mt6375_adc 1>, <&mt6375_adc 3>,
+				      <&mt6375_adc 4>, <&mt6375_adc 5>,
+				      <&mt6375_adc 6>, <&mt6375_adc 8>,
+				      <&mt6375_adc 10>, <&mt6375_adc 2>,
+				      <&mt6375_adc 7>, <&mt6375_adc 9>;
+			chg_name = "primary_chg";
+			mediatek,tcpm-managed;
+			aicr = <500>;
+			mivr = <4400>;
+			/* conservative until the cell's charge voltage spec is known */
+			cv = <4400>;
+			te_en;
+			otg_lbp = <2800>;
+			ircmp_r = <0>;
+			ircmp_v = <0>;
+			ichg = <2000>;
+			ieoc = <150>;
+			wdt = <40000>;
+			vbus_ov = <14500>;
+			vrec = <100>;
+			chg_tmr = <10>;
+			chg_tmr_en;
+			dcdt_sel = <600>;
+
+			otg_vbus: otg {
+				regulator-compatible = "mt6375,otg-vbus";
+				regulator-name = "usb-otg-vbus";
+				regulator-min-microvolt = <5000000>;
+				regulator-max-microvolt = <5000000>;
+				regulator-min-microamp = <500000>;
+				regulator-max-microamp = <2400000>;
+			};
+		};
+
+		mt6375_tcpc: tcpc {
+			compatible = "mediatek,mt6375-tcpc";
+			interrupts = <MT6375_PD_EVT>;
+			interrupt-names = "PD_IRQB";
+			vbus-supply = <&otg_vbus>;
+			power-supplies = <&mt6375_chg>;
+			mediatek,default-sink-current-microamp = <2000000>;
+			tcpm,no-debug-accessory;
+
+			connector {
+				compatible = "usb-c-connector";
+				label = "USB-C";
+				power-role = "dual";
+				data-role = "dual";
+				try-power-role = "sink";
+				source-pdos = <PDO_FIXED(5000, 500, PDO_FIXED_DUAL_ROLE |
+					       PDO_FIXED_DATA_SWAP | PDO_FIXED_USB_COMM)>;
+				sink-pdos = <PDO_FIXED(5000, 3000, PDO_FIXED_DUAL_ROLE |
+					     PDO_FIXED_DATA_SWAP | PDO_FIXED_USB_COMM)>;
+				op-sink-microwatt = <5000000>;
+
+				ports {
+					#address-cells = <1>;
+					#size-cells = <0>;
+
+					port@0 {
+						reg = <0>;
+						typec_con_hs: endpoint {
+							remote-endpoint = <&mtu3_hs_role_sw>;
+						};
+					};
+				};
+			};
+		};
+	};
 };
 
 /* Battery gauge; LK already muxes the pins for its own battery checks. */
