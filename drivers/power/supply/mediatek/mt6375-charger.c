@@ -1203,7 +1203,7 @@ static void mt6375_detect_hvchg_work(struct work_struct *work)
 
 	tmp_time = ktime_get_boottime();
 	time = ktime_to_timespec64(tmp_time);
-	dev_err(ddata->dev, "%s: time = %d\n", __func__, time.tv_sec);
+	dev_err(ddata->dev, "%s: time = %lld\n", __func__, (long long)time.tv_sec);
 	if(time.tv_sec < 20) {
 		schedule_delayed_work(&ddata->detect_hvchg_work, msecs_to_jiffies((20 - time.tv_sec) * 1000));
 		return;
@@ -1586,6 +1586,7 @@ static int mt6375_chg_set_property(struct power_supply *psy,
 		}
 		mt_dbg(ddata->dev, "xmusb350 set type=%d\n", ddata->psy_desc.type);
 		power_supply_changed(ddata->psy);
+		break;
 	case POWER_SUPPLY_PROP_ENERGY_EMPTY:
 		ddata->vbat0_flag = val->intval;
 		break;
@@ -2105,7 +2106,7 @@ static int mt6375_set_pe20_current_pattern(struct charger_device *chgdev,
 	mt_dbg(ddata->dev, "pe20=%d\n", uV);
 	ret = mt6375_chg_field_set(ddata, F_PE20_CODE, U_TO_M(uV));
 	if (ret < 0) {
-		dev_err(ddata->dev, "failed to set pe20 code\n", __func__);
+		dev_err(ddata->dev, "%s: failed to set pe20 code\n", __func__);
 		goto out;
 	}
 	ret = mt6375_run_pe(ddata, true);
@@ -2205,7 +2206,7 @@ static int mt6375_enable_discharge(struct charger_device *chgdev, bool en)
 
 	ret = mt6375_chg_field_set(ddata, F_FORCE_VBUS_SINK, en);
 	if (ret < 0) {
-		dev_err(ddata->dev, "failed to set dischg %d\n", __func__, en);
+		dev_err(ddata->dev, "%s: failed to set dischg %d\n", __func__, en);
 		goto out;
 	}
 
@@ -2701,7 +2702,7 @@ static irqreturn_t mt6375_adc_vbat_mon_ov_handler(int irq, void *data)
 	u32 cv;
 
 	mt6375_get_cv(ddata->chgdev, &cv);
-	dev_err(ddata->dev, "[MT6375_CHG] %s, cv = %dmV\n", __func__, U_TO_M(cv));
+	dev_info_ratelimited(ddata->dev, "%s, cv = %dmV\n", __func__, U_TO_M(cv));
 	return IRQ_HANDLED;
 }
 
@@ -2787,14 +2788,7 @@ static void mt6375_chg_parse_dt_helper(struct device *dev, void *pdata,
 static int mt6375_chg_get_pdata(struct device *dev)
 {
 	int i;
-	u32 val;
-	const struct {
-		u32 size;
-		u32 tag;
-		u32 boot_mode;
-		u32 boot_type;
-	} *tag;
-	struct device_node *bc12_np, *boot_np, *np = dev->of_node;
+	struct device_node *np = dev->of_node;
 	struct mt6375_chg_platform_data *pdata = dev_get_platdata(dev);
 
 	mt_dbg(dev, "%s\n", __func__);
