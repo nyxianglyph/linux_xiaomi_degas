@@ -504,14 +504,14 @@ static int mtk_spi_unprepare_message(struct spi_controller *host,
 }
 
 /*
- * CS 控制回到主线行为（2026-09-12）。
+ * CS control back to mainline behavior (2026-09-12).
  *
- * 此前这里被改写成操纵 SPI_CMD_CS_POL(bit7) —— 对 active-low 器件，在「撤销片选」
- * 分支把极性位置 1 会让 CS 引脚在事务之间停在低电平，等于永远保持选中；
- * Novatek 的协议靠 CS 上升沿来界定帧，CS 不释放时从机不会回数据，
- * 与实测「写真实数据、读回全 0」的症状完全吻合。该改动也没有带来任何观测收益
- * （内部回环不经过 pad，看不出差别），因此回退，并通过 spi->mode / SPI_CS_HIGH
- * 走 hw_init 里的标准极性配置。
+ * This used to be rewritten to manipulate SPI_CMD_CS_POL(bit7) -- for active-low devices, setting the polarity bit to 1 in the "deassert CS"
+ * branch leaves the CS pin low between transactions, i.e. permanently selected;
+ * the Novatek protocol uses the CS rising edge to delimit frames; if CS is not released the slave returns no data,
+ * which matches the measured symptom "write real data, read back all 0" exactly. The change also brought no observable gain
+ * (internal loopback does not go through the pad, so no difference is visible), so it is reverted and the standard polarity setup
+ * in hw_init via spi->mode / SPI_CS_HIGH is used.
  */
 static void mtk_nvt_manual_cs(struct spi_device *spi, bool asserted)
 {
@@ -1374,8 +1374,8 @@ static int mtk_spi_probe(struct platform_device *pdev)
 	}
 
 	/*
-	 * spi_clk 缺失时不再静默猜一个 100 MHz：所有分频都按这个数算，
-	 * 猜错会让 SCLK 完全跑偏且毫无征兆。这里显式告警，并优先退化到 parent 的速率。
+	 * No longer silently guess 100 MHz when spi_clk is missing: all dividers are computed from it,
+	 * a wrong guess makes SCLK completely off with no warning. Warn explicitly here and fall back to the parent's rate first.
 	 */
 	if (mdata->spi_clk)
 		mdata->spi_clk_hz = clk_get_rate(mdata->spi_clk);

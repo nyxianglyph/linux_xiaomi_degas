@@ -592,12 +592,12 @@ static int mtk_spmi_pmic_probe(struct spmi_device *sdev)
 		 * cells against a dead interrupt chain leaves children
 		 * (accdet) permanently without their IRQs.
 		 */
-		if (core->irq <= 0) {  /* irq 0 = 无中断域(轮询模式)，同样走降级 */
+		if (core->irq <= 0) {  /* irq 0 = no interrupt domain (polling mode), same degraded path */
 			/*
-			 * xaga: pinctrl-EINT 尚未移植，暂时没有中断域。
-			 * 降级为轮询模式：不建中断域，直接展开 DT 子节点 ——
-			 * mtk-spmi-keys 是纯轮询驱动，按键照常工作；
-			 * 需要中断的 cell（regulator/accdet 等）此模式下不启用。
+			 * xaga: pinctrl-EINT is not ported yet, so there is no interrupt domain for now.
+			 * Degrade to polling mode: do not create the interrupt domain, expand the DT child nodes directly --
+			 * mtk-spmi-keys is a pure polling driver, keys work as usual;
+			 * cells that need interrupts (regulator/accdet etc.) are not enabled in this mode.
 			 */
 			dev_warn(&sdev->dev,
 				 "PMIC irq unavailable (%d), polling mode\n",

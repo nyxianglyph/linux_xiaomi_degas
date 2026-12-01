@@ -1200,10 +1200,10 @@ static void set_wf_monflg_on_mailbox_wf(void)
 
 static int wf_pwr_on_consys_mcu(void)
 {
-	/* ★ XAGA-SKIPMCU (v42)：厂商的 soc7_0_McuInit 没有任何调用者
-	 *   （反汇编已两次确认），而我们是它的 1:1 移植且真会被调到。
-	 *   这里只跳过这一串寄存器动作，conninfra 侧上电完全不动。
-	 *   判读：若 driver-own 由此成功 ⇒ 该序列就是根因。
+	/* XAGA-SKIPMCU (v42): the vendor soc7_0_McuInit has no callers
+	 *   (confirmed twice by disassembly), while our 1:1 port really gets called.
+	 *   Only this register sequence is skipped here; conninfra-side power-on is untouched.
+	 *   Reading: if driver-own succeeds with this, the sequence is the root cause.
 	 */
 	pr_notice("XAGA-SKIPMCU: skipping McuInit-equivalent register sequence (vendor never runs it)\n");
 	return 0;
@@ -1229,8 +1229,8 @@ static int wf_pwr_on_consys_mcu(void)
 	pr_notice("XAGA-WFSTEP: wake_up_conninfra_off ok\n");
 
 	/* PTA clock on
-	 * Address: 0x1801_2064、0x1801_2074
-	 * Data: 0x01010101、0x00000101
+	 * Address: 0x1801_2064, 0x1801_2074
+	 * Data: 0x01010101, 0x00000101
 	 * Action: write
 	 */
 	value = CONN_INFRA_CLKGEN_TOP_CKGEN_COEX_0_SET_CONN_CO_EXT_PTA_HCLK_CKEN_M0_MASK |
@@ -1406,12 +1406,12 @@ static int wf_pwr_on_consys_mcu(void)
 	 * Data: 32'h810F0000
 	 * Action: write
 	 *
-	 * ★ 2026-09-20：厂商 MT6897 的 soc7_0_McuInit 用的**不是** 0x810F0000。
-	 *   wlan_drv_gen4m_6897.ko @0x1cc4b4 / @0x1cc57c：
+	 * 2026-09-20: the vendor MT6897 soc7_0_McuInit does **not** use 0x810F0000.
+	 *   wlan_drv_gen4m_6897.ko @0x1cc4b4 / @0x1cc57c:
 	 *       kalDevRegWrite(0x830C0120, 0x81050000 | 0xa0000);
 	 *       kalDevRegWrite(0x830C0120, 0x81050000);
-	 *   0x810F0000 是 soc5_0.h 里的 DEBUG_CTRL_AO base（机械克隆带过来的）。
-	 *   先按厂商的值写，并把回读打出来供判读。
+	 *   0x810F0000 is the DEBUG_CTRL_AO base from soc5_0.h (carried over by mechanical cloning).
+	 *   Write the vendor value first and print the readback for analysis.
 	 */
 	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, 0x810A0000);
 	wf_ioremap_read(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, &value);
@@ -1419,8 +1419,8 @@ static int wf_pwr_on_consys_mcu(void)
 	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, 0x81050000);
 	wf_ioremap_read(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, &value);
 	pr_notice("XAGA-AP2WF: 0x18400120 <- 0x81050000 readback=0x%08x\n", value);
-	/* 0x830C0120 是 WF_MCU_BUS_CR 的芯片视图地址（= AP 视图 0x18400120），
-	 * 不做 ioremap，以免碰到未映射区间。
+	/* 0x830C0120 is the chip-view address of WF_MCU_BUS_CR (= AP view 0x18400120);
+	 * no ioremap, so as not to touch an unmapped range.
 	 */
 
 	/* Enable debug clock (debug ctrl ao)
@@ -1469,14 +1469,14 @@ static int wf_pwr_on_consys_mcu(void)
 	value |= 0x00000100;
 	wf_ioremap_write(DEBUG_CTRL_AO_WFMCU_PWA_CTRL3, value);
 
-	/* ★ MT6897/MT6879：厂商 wlan_drv_gen4m_6897.ko 的 soc7_0_McuInit 在写完
-	 * 0x1850_000C(PWA CTRL3)[8] 之后，还要再写 0x1850_00F4：
+	/* MT6897/MT6879: the vendor wlan_drv_gen4m_6897.ko soc7_0_McuInit, after writing
+	 * 0x1850_000C(PWA CTRL3)[8], also writes 0x1850_00F4:
 	 *     w = (readl(0x1850_00F4) & 0xFFFFFF00) | 0x80;
 	 *     writel(0x1850_00F4, w);
-	 * （厂商 @0x1cc590 读、@0x1cc5bc 写；我们这版移植整个漏了，coda 头里
-	 *   也没有 +0xF4 的定义。）
-	 * 缺这一步时：WF 加电/复位/slpprot 都过、EMI 里 LK 装的固件也在，
-	 * 但 WF CPU 不起来（0x18060B10 恒 0、ROMCODE_INDEX=0）。
+	 * (vendor read @0x1cc590, write @0x1cc5bc; our port missed this entirely, and the coda header
+	 *   has no definition of +0xF4 either.)
+	 * Without this step: WF power-on/reset/slpprot all pass and the LK-loaded firmware is in EMI,
+	 * but the WF CPU does not start (0x18060B10 stays 0, ROMCODE_INDEX=0).
 	 */
 	wf_ioremap_read(SOC7_REMAP0_BASE + 0xF4, &value);
 	value &= 0xFFFFFF00;
@@ -1537,9 +1537,9 @@ static int wf_pwr_on_consys_mcu(void)
 		if (value == CONNSYS_ROM_DONE_CHECK)
 			break;
 
-		/* ★ 厂商 MT6897 的 soc7_0_McuInit 用的是 host_csr_top+0xA10 bit30
-		 *   （wlan_drv_gen4m_6897.ko @0x1cbefc：rd 0x18060a10; tbnz bit30）。
-		 *   原判据（+0xB10 == 0x1D1E）是 MT6895 的 mailbox 协议，在 MT6897 上恒不成立。
+		/* Vendor MT6897 soc7_0_McuInit uses host_csr_top+0xA10 bit30
+		 *   (wlan_drv_gen4m_6897.ko @0x1cbefc: rd 0x18060a10; tbnz bit30).
+		 *   The original criterion (+0xB10 == 0x1D1E) is MT6895's mailbox protocol and never holds on MT6897.
 		 */
 		{
 			u32 xaga_a10 = 0;
@@ -1549,10 +1549,10 @@ static int wf_pwr_on_consys_mcu(void)
 				u32 xaga_lpctl = 0;
 
 				wf_ioremap_read(0x18060010, &xaga_lpctl);
-				/* ★ XAGA-PLLON (v37)：域**仍带电**时的寄存器现场。
-				 *   只在 count==0（写完立刻）与 count==256（约 1.6 s 后）各打一次。
-				 *   读的全是非 WF 域的块（AFE / RGU_ON / CLKGEN_TOP），
-				 *   用来判"驱动写的位到底有没有留下来"。
+				/* XAGA-PLLON (v37): register state while the domain is **still powered**.
+				 *   Printed only at count==0 (right after the write) and count==256 (~1.6 s later).
+				 *   All reads are from non-WF-domain blocks (AFE / RGU_ON / CLKGEN_TOP),
+				 *   used to tell whether the bits written by the driver actually stuck.
 				 */
 				if (polling_count <= 1 || (polling_count % 64) == 0) {
 					u32 a_010 = 0, a_120 = 0, a_140 = 0;
@@ -1592,11 +1592,11 @@ static int wf_pwr_on_consys_mcu(void)
 						  !!(xaga_a10 & (1u << 30)), xaga_lpctl,
 						  !!(xaga_lpctl & (1u << 2)), value);
 			}
-			/* ★ v34：这里原来在 A10 bit30 上 break —— 该位**恒为 1**（v33 实测
-			 *   上电后 20 ms 就命中 0xfd09f6f0），⇒ 判据恒真、power-on 永远"成功"、
-			 *   "WF 上电正常"没有任何证据。改成只记录不 break，跑满 1000 ms 后
-			 *   落到下面的失败分支，把 monflg / ROMCODE_INDEX / EMI 真值全打出来。
-			 *   失败分支已把 check/ret 清零 ⇒ 不改变后续 driver-own 的行为，与 v33 可比。
+			/* v34: this used to break on A10 bit30 -- that bit is **always 1** (v33 measured
+			 *   a hit of 0xfd09f6f0 20 ms after power-on), => the criterion is always true, power-on always "succeeds",
+			 *   and "WF power-on is fine" has no evidence. Changed to log only, without break; after running the full 1000 ms
+			 *   it falls into the failure branch below and prints the real monflg / ROMCODE_INDEX / EMI values.
+			 *   The failure branch already zeroes check/ret => driver-own behavior is unchanged, comparable with v33.
 			 */
 		}
 		polling_count++;
@@ -1632,7 +1632,7 @@ static int wf_pwr_on_consys_mcu(void)
 					(u64)gConEmiPhyBaseFinal, (u64)gConEmiSizeFinal,
 					xg_v[0], xg_v[1], xg_v[2], xg_v[3], xg_v[4]);
 			} else {
-				pr_warn("XAGA-EMIDL: after-ROM-poll base==0（EMI 区压根没解析出来）\n");
+				pr_warn("XAGA-EMIDL: after-ROM-poll base==0 (EMI region was never resolved)\n");
 			}
 		}
 		check = 0;
@@ -1939,8 +1939,8 @@ static int wf_pwr_off_consys_mcu(void)
 	wf_ioremap_write(CONN_INFRA_CFG_EMI_CTL_WF_ADDR, value);
 
 	/* PTA clock off
-	 * Address: 0x1801_2068、0x1801_2078
-	 * Data: 0x01010101、0x00000101
+	 * Address: 0x1801_2068, 0x1801_2078
+	 * Data: 0x01010101, 0x00000101
 	 * Action: write
 	 */
 	value = CONN_INFRA_CLKGEN_TOP_CKGEN_COEX_0_SET_CONN_CO_EXT_PTA_HCLK_CKEN_M0_MASK |

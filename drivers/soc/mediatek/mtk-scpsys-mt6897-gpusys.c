@@ -5,19 +5,19 @@
 // Reverse-engineered from the vendor mtk-scpsys-mt6897.ko (no source available).
 // See reports/fixes/20260917-gpu-panthor-bringup-status.md.
 //
-// ⚠ 两个坑（都已修）：
-//   * of_device_id 必须带 .data = &mt6897_gpusys_data，否则
-//     of_device_get_match_data() 返回 NULL，probe 里 soc->domains 直接崩，
-//     表现为开机卡在 boot logo（late_initcall 崩溃）。
-//   * 用 late_initcall（arch_initcall 太早，init_scp 里的
-//     devm_clk_get/devm_regulator_get_optional 会在子系统就绪前失败）。
+// NOTE: two pitfalls (both fixed):
+//   * of_device_id must carry .data = &mt6897_gpusys_data, otherwise
+//     of_device_get_match_data() returns NULL and soc->domains crashes in probe,
+//     showing up as a hang at the boot logo (late_initcall crash).
+//   * Use late_initcall (arch_initcall is too early: devm_clk_get/devm_regulator_get_optional
+//     in init_scp would fail before the subsystems are ready).
 //
-// 数据：
-//   base 0x13f91000, pwr_sta 0xFC0 / pwr_sta2nd 0xFC4, 12 个域 MFG1..MFG14,
+// Data:
+//   base 0x13f91000, pwr_sta 0xFC0 / pwr_sta2nd 0xFC4, 12 domains MFG1..MFG14,
 //   ctl_offs 0x70/0xA0/0xA4/0xA8/0xB0/0xB4/0xBC/0xC0/0xC4/0xC8/0xCC/0xD0,
 //   caps=BYPASS_INIT_ON|IS_PWR_CON_ON, sram_pdn=0x100/ack=0x1000,
-//   子域链 mfg1->mfg2->...->mfg14。
-//   ⚠ bp_table 暂空（总线保护类型映射未定死），故**尚不能给 GPU 挂 power-domains**。
+//   subdomain chain mfg1->mfg2->...->mfg14.
+//   NOTE: bp_table is empty for now (bus protection type mapping not settled), so **power-domains cannot be attached to the GPU yet**.
 
 #include <linux/clk.h>
 #include <linux/init.h>
@@ -45,18 +45,18 @@
 #define MFG_CAPS	(MTK_SCPD_BYPASS_INIT_ON | MTK_SCPD_IS_PWR_CON_ON)
 
 /*
- * 总线保护表（每个 mfg 域相同），反推自厂商 mtk-scpsys-mt6897.ko：
- * 厂商 bp 条目 stride=0x20，字段 {type, set, clr, en, sta, mask, mask_ack, ignore}；
- * 我们用主线 struct bus_prot {type,set,clr,en,sta,mask,ignore_clr_ack}
- * （厂商 mask_ack == mask，可合并）。type 枚举与主线一致：IFR=1 / SMI=2。
- *   type=IFR  -> scp->infracfg（DT 指向 ifr_bus 0x1002c000）
- *   type=SMI  -> scp->smi_common（DT 指向 gpu_eb_rpc 0x13f91000）
+ * Bus protection table (identical for every mfg domain), derived from vendor mtk-scpsys-mt6897.ko:
+ * vendor bp entry stride=0x20, fields {type, set, clr, en, sta, mask, mask_ack, ignore};
+ * we use mainline struct bus_prot {type,set,clr,en,sta,mask,ignore_clr_ack}
+ * (vendor mask_ack == mask, can be merged). The type enum matches mainline: IFR=1 / SMI=2.
+ *   type=IFR  -> scp->infracfg (DT points to ifr_bus 0x1002c000)
+ *   type=SMI  -> scp->smi_common (DT points to gpu_eb_rpc 0x13f91000)
  *
- * ⚠ 两个此前写错的点：
- *   1) 顺序：厂商是 [SMI 0x1A4, IFR 0x40, SMI 0x124, SMI 0x104]，
- *      我们原先把 IFR 放最前。clear 是倒序遍历，顺序会影响时序。
- *   2) ignore_clr_ack：厂商 4 条全是 1（BUS_PROT_IGN 语义）。我们原先默认
- *      false，clear_bus_protection() 会去轮询 sta 位，导致超时甚至挂死。
+ * NOTE: two points that were previously wrong:
+ *   1) Order: the vendor order is [SMI 0x1A4, IFR 0x40, SMI 0x124, SMI 0x104],
+ *      we originally put IFR first. clear walks in reverse, so order affects timing.
+ *   2) ignore_clr_ack: all 4 vendor entries are 1 (BUS_PROT_IGN semantics). We defaulted to
+ *      false, so clear_bus_protection() polled the sta bit, causing a timeout or even a hang.
  */
 #define MFG_BP_TABLE {						\
 		{ SMI_TYPE, 0x1A4, 0x1A8, 0x1A0, 0x1AC, 0xF,      true }, \
@@ -66,14 +66,14 @@
 	}
 
 /*
- * ⚠ sta_mask 必须是 0，不能抄 mt6895 的 GENMASK(31,30)。
- *   厂商 mtk-scpsys-mt6897.ko 的 gpu_eb_rpc 域数据里该字段为 0，caps=0x180
- *   (=BYPASS_INIT_ON|IS_PWR_CON_ON)。而 scpsys_power_on() 在
- *   IS_PWR_CON_ON 分支用 scpsys_pwr_con_is_on() 判定：
+ * NOTE: sta_mask must be 0; do not copy GENMASK(31,30) from mt6895.
+ *   In the vendor mtk-scpsys-mt6897.ko the gpu_eb_rpc domain data has this field = 0, caps=0x180
+ *   (=BYPASS_INIT_ON|IS_PWR_CON_ON). And in the
+ *   IS_PWR_CON_ON branch scpsys_power_on() decides with scpsys_pwr_con_is_on():
  *        status = readl(ctl_addr) & sta_mask;  return status == sta_mask;
- *   gpusys 的 ctl(0x13f91070) 读回 0x3312，& GENMASK(31,30) 恒为 0
- *   ⇒ 轮询永不成立 ⇒ "Failed to power on mtcmos mfg1(-110)"。
- *   sta_mask=0 时 0==0 恒真，与厂商行为一致。
+ *   gpusys ctl(0x13f91070) reads back 0x3312; & GENMASK(31,30) is always 0
+ *   => the poll never succeeds => "Failed to power on mtcmos mfg1(-110)".
+ *   With sta_mask=0, 0==0 is always true, same as vendor behavior.
  */
 #define MFG_DOMAIN(_name, _ctl) {			\
 		.name = _name,				\
@@ -181,8 +181,8 @@ static int __init mt6897_gpusys_init(void)
 late_initcall(mt6897_gpusys_init);
 
 /*
- * 探针：开机最早时读 GPUEB(0x13c00000) 与共享内存(0x7fe70000)，
- * 判断 bootloader 是否已经把 GPUEB 固件跑起来（在 genpd 关域之前）。
+ * Probe: at the very start of boot read GPUEB(0x13c00000) and shared memory (0x7fe70000)
+ * to tell whether the bootloader already ran the GPUEB firmware (before genpd turns domains off).
  */
 static int __init gpueb_early_probe(void)
 {

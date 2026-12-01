@@ -709,9 +709,9 @@ static int mtk_spmi_irq_init(struct device_node *node,
 		pbus->irq = of_irq_get_byname(node, "rcs");
 	if (pbus->irq <= 0) {
 		/*
-		 * xaga: PMIC INT(rcs_irq) 挂在 pinctrl-EINT 上，pinctrl
-		 * 尚未移植时拿不到这条中断。降级为无中断模式继续工作，
-		 * PMIC 侧（keys 等）自会走轮询。
+		 * xaga: PMIC INT(rcs_irq) hangs off pinctrl-EINT; until pinctrl
+		 * is ported this interrupt is unavailable. Degrade to no-interrupt mode and keep working,
+		 * the PMIC side (keys etc.) will poll by itself.
 		 */
 		pr_warn("%pOFn: PMIC INT(rcs_irq) unavailable (%d), continue without irq\n",
 			node, pbus->irq);

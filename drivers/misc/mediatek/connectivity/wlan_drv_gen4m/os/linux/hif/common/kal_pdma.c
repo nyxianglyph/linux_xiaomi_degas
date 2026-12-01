@@ -1104,7 +1104,7 @@ int wf_ioremap_read(phys_addr_t addr, unsigned int *val)
 			xaga_last_val = *val;
 			xaga_repeat = 0;
 			pr_notice("XAGA-WFTR: rd 0x%08x = 0x%08x%s\n", (u32)addr, *val,
-				*val == HIF_DEADFEED_VALUE ? " <-DEADFEED(域未上电)" : "");
+				*val == HIF_DEADFEED_VALUE ? " <-DEADFEED(domain off)" : "");
 			xaga_wf_trace_left--;
 		}
 	}

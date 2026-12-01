@@ -71,7 +71,7 @@ const struct of_device_id apconninfra_of_ids[] = {
 	#endif
 	},
 	{
-		/* 厂商 DT 用的是 -atf 变体（mediatek,mt6897-consys-atf） */
+		/* The vendor DT uses the -atf variant (mediatek,mt6897-consys-atf) */
 		.compatible = "mediatek,mt6897-consys-atf",
 	#if IS_ENABLED(CONFIG_MTK_COMBO_CHIP_CONSYS_6897)
 		.data = (void*)&mt6897_plat_data,

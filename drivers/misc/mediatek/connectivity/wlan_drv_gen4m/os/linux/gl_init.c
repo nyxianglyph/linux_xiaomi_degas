@@ -1826,12 +1826,12 @@ void wlanDebugInit(void)
 	/* enable all */
 	wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX, DBG_CLASS_MASK);
 #else
-	/* ★ 2026-09-20 TB375FC：原来无条件
+	/* 2026-09-20 TB375FC: previously unconditional
 	 *     wlanSetDriverDbgLevel(DBG_ALL_MODULE_IDX, DBG_LOG_LEVEL_DEFAULT);
-	 *   而 DBG_LOG_LEVEL_DEFAULT == DBG_CLASS_ERROR ⇒ 运行期把本文件
-	 *   `aucDebugModule[]` 的初值**全部覆盖成 ERROR**，STATE/INFO/TRACE 全丢，
-	 *   bring-up 叙述（halSetDriverOwn / halDownloadFw / halSetFWOwn）看不到。
-	 *   这里只给关心的三个模块放开全部等级，其余保持 0（避免 SW4 等刷屏）。
+	 *   while DBG_LOG_LEVEL_DEFAULT == DBG_CLASS_ERROR => at runtime this file's
+	 *   `aucDebugModule[]` initial values are **all overwritten with ERROR**, STATE/INFO/TRACE are all lost,
+	 *   so the bring-up narrative (halSetDriverOwn / halDownloadFw / halSetFWOwn) is not visible.
+	 *   Here only the three modules of interest get all levels enabled, the rest stay 0 (avoids SW4 etc. flooding).
 	 */
 #define XAGA_DBG_LEVELS (DBG_CLASS_ERROR | DBG_CLASS_WARN | \
 			 DBG_CLASS_STATE | DBG_CLASS_INFO | DBG_CLASS_TRACE)

@@ -24,10 +24,10 @@ export WIFI_IP_SET := 1
 export MTK_WLAN_SERVICE := yes
 # Match the stock Android user build; mode 0 is invalid for the downstream
 # conninfra firmware interface and was being written into CONN SYSRAM.
-# ★ 2026-09-20：原来钉死成 user，导致 wlan_drv_gen4m/Makefile 走
-#   `ccflags-y += -DBUILD_QA_DBG=0` ⇒ gl_kal.h 里 `kalPrint` 是空宏
-#   ⇒ **所有 DBGLOG 编译成空语句**，驱动 probe 路径完全静默。
-#   改成 eng 后 DBGLOG 才会进 dmesg（日志量由 aucDebugModule[] 控制）。
+# 2026-09-20: it used to be pinned to user, so wlan_drv_gen4m/Makefile took the
+#   `ccflags-y += -DBUILD_QA_DBG=0` => `kalPrint` in gl_kal.h is an empty macro
+#   => **all DBGLOG compile to empty statements**, the driver probe path is completely silent.
+#   With eng, DBGLOG reaches dmesg (log volume is controlled by aucDebugModule[]).
 export TARGET_BUILD_VARIANT := eng
 ifeq ($(CONFIG_MTK_COMBO_CHIP_CONSYS_6897),y)
 export MODULE_NAME := wlan_drv_gen4m_6897

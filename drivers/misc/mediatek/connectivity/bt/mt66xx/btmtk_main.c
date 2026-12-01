@@ -4138,8 +4138,8 @@ static int main_exit(void)
  * program it into the controller from bt_setup() after the BTIF transport is
  * opened.
  */
-/* ★ v34：原为 mt6895（克隆残留）。BT probe 在 12.4 s，早于真实根挂载，
- *   所以这个文件同时被 initramfs 提供在 /lib/firmware/mediatek/mt6897/。
+/* v34: this was mt6895 (clone leftover). BT probe happens at 12.4 s, before the real root mount,
+ *   so this file is also provided by initramfs at /lib/firmware/mediatek/mt6897/.
  */
 #define BT_ADDR_FIRMWARE "mediatek/mt6897/BT_Addr"
 

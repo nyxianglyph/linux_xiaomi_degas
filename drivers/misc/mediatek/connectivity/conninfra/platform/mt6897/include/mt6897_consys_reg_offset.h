@@ -16,9 +16,9 @@
  * Size: 0xee4
  *********************************************************************/
 #define INFRACFG_AO_REG_BASE				(CONN_REG_INFRACFG_AO_ADDR)
-/* MT6897 的 CONN2AP EMI base remap 寄存器在 conn_host_csr_top（0x18060000），
- * 不在 conn_infra_bus_cr —— 依据厂商 conninfra.ko 的
- * consys_emi_set_remapping_reg_mt6897_gen（CONN_HOST_CSR_TOP_BASE+0x354/0x35C/0x360）。
+/* The CONN2AP EMI base remap register of MT6897 is in conn_host_csr_top (0x18060000),
+ * not in conn_infra_bus_cr -- according to the vendor conninfra.ko
+ * consys_emi_set_remapping_reg_mt6897_gen (CONN_HOST_CSR_TOP_BASE+0x354/0x35C/0x360).
  */
 #define CONN_HOST_CSR_TOP_REG_BASE			(CONN_REG_CONN_HOST_CSR_TOP_ADDR)
 #define INFRACFG_AO_INFRASYS_PROTECT_EN_STA_0		(INFRACFG_AO_REG_BASE+0xC40)

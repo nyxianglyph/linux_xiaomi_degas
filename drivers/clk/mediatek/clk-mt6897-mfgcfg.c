@@ -178,30 +178,30 @@ static void mt6897_gpueb_late_probe(struct work_struct *w)
 	 * live in mt6897_gpueb_state().
 	 */
 	/*
-	 * ★ 隔离结果（2026-09-18，probe9 实测）：
+	 * Isolation result (2026-09-18, measured in probe9):
 	 *     20s-B  0x13F91070 |= 8            -> GPUEB *** ALIVE ***
-	 *     20s-C  0x13F91030  = 0x1F00       -> GPUEB (dead)     ← 致命
-	 *   ⇒ 0x13F91030 是 GPUEB 的停机/放核控制。LK 的加载器在拷固件前
-	 *     正是写 0x1F00（= 按住），之后才放核。系统起来后再写 0x1F00
-	 *     等于把协处理器停掉（WDT_CON/boot_ctl/IRQ_EN 全归零）。
-	 *   0x13F91070 的 bit2/3（厂商 RPC 的 PWR_ON/PWR_ON_2ND）无害。
-	 *   0x13FBF000/004/500 的写也不影响 GPUEB（mfgcfg 本身是死的）。
+	 *     20s-C  0x13F91030  = 0x1F00       -> GPUEB (dead)     <- fatal
+	 *   => 0x13F91030 is the GPUEB halt/core-release control. Before copying firmware, the LK loader
+	 *   writes 0x1F00 (= hold) and releases the core only afterwards. Writing 0x1F00 again once the
+	 *   system is up halts the coprocessor (WDT_CON/boot_ctl/IRQ_EN all go to zero).
+	 *   Bit2/3 of 0x13F91070 (vendor RPC PWR_ON/PWR_ON_2ND) are harmless.
+	 *   Writes to 0x13FBF000/004/500 do not affect GPUEB either (mfgcfg itself is dead).
 	 *
-	 * ⛔ 因此这里**只读**，不再做任何写实验。
+	 * NOTE: so this is **read-only** here; no more write experiments.
 	 */
 	/*
-	 * ★ MFG_SEL_0 试验（2026-09-18）
+	 * MFG_SEL_0 experiment (2026-09-18)
 	 *
-	 * 推断：mfgcfg(0x13FBF000) 的寄存器写不进 ⇒ 它的 APB 时钟没开。
-	 * 时钟树（照 MT6895 的 clk 驱动）：
+	 * Inference: register writes to mfgcfg(0x13FBF000) do not stick => its APB clock is not on.
+	 * Clock tree (per the MT6895 clk driver):
 	 *     mfg_ao_mfgpll -> mfgpll_ck ┐
 	 *                                ├─ mfg_sel_0_sel (topckgen CLK_CFG_30 bit16)
 	 *     mfg_ref_sel -> mfg_ref_ck ┘      -> mfg_sel_0_ck = GPU "core"
 	 *     mfg_ref_ck -> mfgcfg BG3D gate = GPU "coregroup"
-	 * 现在 bit16 = 0 ⇒ 选 mfg_ref_ck（来源不明，可能没跑）；
-	 * 改成 1 就选 mfgpll_ck（LK 的 meter 实测 MFGPLL ≈ 265 MHz，肯定在跑）。
+	 * Currently bit16 = 0 => selects mfg_ref_ck (source unknown, may not be running);
+	 * setting it to 1 selects mfgpll_ck (LK meter measured MFGPLL ~ 265 MHz, definitely running).
 	 *
-	 * 只碰 topckgen 和 mfgcfg，**绝不碰 0x13F91030 / 0x13C60600**（会停 GPUEB）。
+	 * Touch only topckgen and mfgcfg, **never 0x13F91030 / 0x13C60600** (they would halt GPUEB).
 	 */
 	{
 		void __iomem *tc, *cfg;
@@ -212,7 +212,7 @@ static void mt6897_gpueb_late_probe(struct work_struct *w)
 
 		if (tc) {
 			sel_before = readl(tc + 0x1f0);
-			/* 只读：不再改 MFG_SEL（已试过 bit16=1 指向 mfgpll_ck，无效果） */
+			/* read-only: MFG_SEL is no longer changed (bit16=1 pointing to mfgpll_ck was tried, no effect) */
 			sel_after = readl(tc + 0x1f0);
 			pr_info("MT6897-SEL: 1F0 = %08X (MFG_SEL_0 bit16=%d)\n",
 				sel_after, (sel_after >> 16) & 1);
@@ -234,14 +234,14 @@ static void mt6897_gpueb_late_probe(struct work_struct *w)
 	}
 
 	/*
-	 * ★★ 厂商 __gpufreq_pdca_config(1) —— 已实测：写 mfgcfg 不落地，RPC 仍不应答。
-	 * 序列记录（从 mtk_gpufreq_mt6897.ko 反汇编逐条解出，基址 .bss+0x138 =
-	 * g_mfg_top_base = 0x13FBF000）：
+	 * Vendor __gpufreq_pdca_config(1) -- measured: writes to mfgcfg do not land, RPC still does not answer.
+	 * Sequence log (decoded step by step from the mtk_gpufreq_mt6897.ko disassembly, base .bss+0x138 =
+	 * g_mfg_top_base = 0x13FBF000):
 	 *     0x98 |= 1   0xc0 |= 1   0x100 |= 1   0x120 |= 1   0x140 |= 1
 	 *     0x400 |= 1   0x404 |= 0x80000000    0x418 |= 1   0x41c |= 0x80000000
 	 *     0x430 |= 1   0x434 |= 0x80000000    0x448 |= 1   0x44c |= 0x80000000
 	 *     0x460 |= 1   0x464 |= 0x80000000    0x478 |= 1   0x47c |= 0x80000000
-	 * 这里不再重做，只读回看状态。
+	 * Not redone here; only read back the state.
 	 */
 	{
 		void __iomem *cfg, *rpc;
@@ -267,21 +267,21 @@ static void mt6897_gpueb_late_probe(struct work_struct *w)
 	}
 
 	/*
-	 * ★★ mfg_ref_sel 实验
+	 * mfg_ref_sel experiment
 	 *
-	 * MFG_TOP(mfgcfg) 的时钟链（照 MT6895 的 clk 驱动）：
+	 * Clock chain of MFG_TOP(mfgcfg) (per the MT6895 clk driver):
 	 *     mfg_ref_sel (topckgen CLK_CFG_4 = +0x50, lsb 24, width 2,
 	 *                  upd = topckgen+0x4 bit19)
 	 *         -> mfg_ref_ck (FACTOR 1/1)
 	 *             -> mfgcfg BG3D gate  (GPU "coregroup")
-	 *             -> 也是 mfg_sel_0_sel 的父钟之一
-	 *     父钟：0=tck_26m_mx9_ck  1=univpll_d6  2=mainpll_d5_d2
+	 *             -> also one of the parent clocks of mfg_sel_0_sel
+	 *     Parents: 0=tck_26m_mx9_ck  1=univpll_d6  2=mainpll_d5_d2
 	 *
-	 * 本内核从没配过这个 mux。如果它选到没跑起来的源，mfgcfg 就没时钟
-	 * ⇒ 寄存器读 0 / 写不落地。这里读出来，切到 1 和 2 各试一次，
-	 * 每次都按 MTK 语义往 CLK_CFG_UPDATE(+0x4) 写 BIT(19) 触发更新。
+	 * This kernel never configured this mux. If it selects a source that is not running, mfgcfg has no clock
+	 * => registers read 0 / writes do not land. Read it here, switch to 1 and 2 once each,
+	 * and each time write BIT(19) to CLK_CFG_UPDATE(+0x4) to trigger the update, per MTK semantics.
 	 *
-	 * 只碰 topckgen；绝不碰 0x13F91030 / 0x13C60600。
+	 * Touch only topckgen; **never 0x13F91030 / 0x13C60600**.
 	 */
 	{
 		void __iomem *tc, *cfg, *rpc;
@@ -300,12 +300,12 @@ static void mt6897_gpueb_late_probe(struct work_struct *w)
 				cfg4, (cfg4 >> 24) & 3, upd, sel,
 				(sel >> 16) & 1, (sel >> 17) & 1);
 			/*
-			 * 实测（probe16）：mfg_ref_sel 本来就是 1 = univpll_d6（在跑），
-			 * 改成 2 = mainpll_d5_d2 也能写进（CLK_CFG_4 05050505 -> 06050505），
-			 * 但 mfgcfg 依旧全 0、RPC 依旧不应答 ⇒ **时钟源不是原因**。
-			 * 因此这里只读，不再改 topckgen。
+			 * Measured (probe16): mfg_ref_sel was already 1 = univpll_d6 (running);
+			 * setting it to 2 = mainpll_d5_d2 also sticks (CLK_CFG_4 05050505 -> 06050505),
+			 * but mfgcfg is still all 0 and RPC still does not answer => **the clock source is not the cause**.
+			 * So this is read-only; topckgen is no longer changed.
 			 */
-			pr_info("MT6897-REF: (read-only; topckgen 可写、MFG 时钟源在跑，但不是卡点)\n");
+			pr_info("MT6897-REF: (read-only; topckgen is writable and the MFG clock source runs, not the blocker)\n");
 			(void)upd;
 			(void)ref;
 			(void)t;
@@ -340,7 +340,7 @@ static void mt6897_gpueb_late_probe(struct work_struct *w)
 		}
 	}
 
-	/* GPUEB 必须仍然活着 */
+	/* GPUEB must still be alive */
 	mt6897_gpueb_state("20s-after-ref");
 }
 

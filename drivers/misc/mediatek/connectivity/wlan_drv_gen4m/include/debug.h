@@ -68,11 +68,11 @@
  *******************************************************************************
  */
 #ifndef BUILD_QA_DBG
-/* ★ 2026-09-20：=0 时 `kalPrint` 是空宏（gl_kal.h:931-935），
- *   于是**所有 DBGLOG 都被编译成空语句** —— 与 DBG_DISABLE_ALL_LOG、
- *   aucDebugModule[] 都无关。厂商日志里有 `[wlan][PID]func:(INIT INFO) ...`
- *   ⇒ 厂商是 1。打开它，驱动才会自己讲 bring-up 走到哪一步。
- *   日志量由 aucDebugModule[]（gl_init.c）控制，当前只开了 INIT/HAL/INTR。
+/* 2026-09-20: when =0, `kalPrint` is an empty macro (gl_kal.h:931-935),
+ *   so **all DBGLOG are compiled to empty statements** -- unrelated to DBG_DISABLE_ALL_LOG and
+ *   aucDebugModule[]. The vendor log has `[wlan][PID]func:(INIT INFO) ...`
+ *   => the vendor value is 1. Turn it on so the driver reports how far bring-up gets.
+ *   The log volume is controlled by aucDebugModule[] (gl_init.c); currently only INIT/HAL/INTR are enabled.
  */
 #define BUILD_QA_DBG 1
 #endif

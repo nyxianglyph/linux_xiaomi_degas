@@ -3068,10 +3068,10 @@ static ssize_t shipping_mode_store(struct device *dev,
 	return ret < 0 ? ret : count;
 }
 /*
- * charging_enabled —— 可读回的充电开关。
- * 只写 F_CHG_EN；**不写 F_BUCK_EN**（BUCK 是 VBUS->VSYS 供电路径，
- * 本机只有 USB 一条访问通道，清掉它可能连系统供电一起断）。
- * 见 tools/patches/add_chg_charging_enabled.py 的文件头说明。
+ * charging_enabled -- a charging switch that can be read back.
+ * Writes only F_CHG_EN; **does not write F_BUCK_EN** (BUCK is the VBUS->VSYS supply path,
+ * this device has only one USB access channel, clearing it may cut system power too).
+ * See the file header of tools/patches/add_chg_charging_enabled.py.
  */
 static ssize_t charging_enabled_show(struct device *dev,
 				     struct device_attribute *attr, char *buf)

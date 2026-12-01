@@ -213,10 +213,10 @@ void consys_set_gpio_tcxo_mode_mt6897_gen(unsigned int tcxo_mode, unsigned int e
 	}
 }
 
-/* ★ MT6897: AP2CONN/CONN2AP 的 bus sleep protect 在 ifr-bus（0x1002C000），
- * 不在 INFRACFG_AO。厂商 conninfra.ko 的 consys_conninfra_on_power_ctrl_mt6897_gen
- * 就是先 ioremap_prot(0x1002C000, 0x1cc) 再写 0x1C8/0x8 释放。
- * 这块寄存器不放开，AP 读 connsys CR 会**恒返回 0**（见下面原注释）。
+/* MT6897: the bus sleep protect of AP2CONN/CONN2AP is in ifr-bus (0x1002C000),
+ * not in INFRACFG_AO. The vendor conninfra.ko consys_conninfra_on_power_ctrl_mt6897_gen
+ * first does ioremap_prot(0x1002C000, 0x1cc) and then writes 0x1C8/0x8 to release it.
+ * If this register block is not released, AP reads of connsys CR **always return 0** (see the original comment below).
  */
 #define MT6897_IFR_BUS_PA   0x1002C000UL
 #define MT6897_IFR_BUS_SZ   0x1cc
@@ -307,9 +307,9 @@ int consys_conninfra_on_power_ctrl_mt6897_gen(unsigned int enable)
 
 		udelay(500);
 
-		/* ★ MT6897：先在 ifr-bus 释放 AP2CONN/CONN2AP 的 sleep protect。
-		 * 顺序与取值逐条对齐厂商 conninfra.ko（0x1002C000 + 0x1C8/0x8，轮 0x1CC/0xC）。
-		 * MT6895 的 INFRACFG_AO 偏移在 MT6897 上打不到，下面那一段因此是空转。
+		/* MT6897: first release the AP2CONN/CONN2AP sleep protect on ifr-bus.
+		 * Order and values follow the vendor conninfra.ko one by one (0x1002C000 + 0x1C8/0x8, poll 0x1CC/0xC).
+		 * The INFRACFG_AO offsets of MT6895 do not hit anything on MT6897, so the section below is a no-op.
 		 */
 		if (mt6897_ifr_bus() != NULL) {
 			CONSYS_SET_BIT(mt6897_ifr_bus() + 0x1C8, 0x1);
@@ -391,9 +391,9 @@ int consys_conninfra_on_power_ctrl_mt6897_gen(unsigned int enable)
 
 		mdelay(5);
 	} else {
-		/* ★ MT6897：ifr-bus 上重新拉起 protect（厂商 0x243b4 起）。
-		 * 厂商这里还轮 0xC[25]/0x1CC[0]/0x1CC[1] 变成 1，只做打印；本脚本不轮，
-		 * 因为该 sta 在实测里读 0xffffffff，轮了只会白等。
+		/* MT6897: re-assert protect on ifr-bus (vendor from 0x243b4).
+		 * The vendor also polls 0xC[25]/0x1CC[0]/0x1CC[1] to become 1, for printing only; this script does not poll,
+		 * because that sta reads 0xffffffff in measurements, so polling would only wait for nothing.
 		 */
 		if (mt6897_ifr_bus() != NULL) {
 			CONSYS_SET_BIT(mt6897_ifr_bus() + 0x4, 0x2000000);
@@ -643,18 +643,18 @@ unsigned int consys_emi_set_remapping_reg_mt6897_gen(
 		CONSYS_REG_READ(CONN_HOST_CSR_TOP_REG_BASE +
 			CONSYS_GEN_CONN2AP_REMAP_GPS_EMI_BASE_ADDR_OFFSET_ADDR));
 
-	/* ★ XAGA-PERIREMAP (v35)：MT6897（= mt6879 形状）在 EMI remap 之后
-	 *   还要写 4 个 conn2ap 窗口，我们的 mt6895 克隆里**完全没有这几行**：
+	/* XAGA-PERIREMAP (v35): MT6897 (= mt6879 shape), after the EMI remap,
+	 *   also writes 4 conn2ap windows; our mt6895 clone has **none of these lines**:
 	 *
 	 *     0x364  CONN2AP_REMAP_WF_PERI_BASE_ADDR   <- 0x1000
 	 *     0x368  CONN2AP_REMAP_BT_PERI_BASE_ADDR   <- 0x1E00
 	 *     0x36C  CONN2AP_REMAP_GPS_PERI_BASE_ADDR  <- 0x1000
 	 *     0x370  SCPSYS_SRAM_BASE_ADDR             <- 0x1CA0
 	 *
-	 *   值出自厂商 conninfra.ko @0x2481c（consys_emi_set_remapping_reg_mt6897_gen）
-	 *   反汇编实量：0x364|0x1000、0x368|0x1e00、0x36c|0x1000、0x370|0x1ca0
-	 *   （mt6879 源码最后一项是 0x1C60，MT6897 用 0x1CA0）。
-	 *   只写 CONN_BUS_CR_BASE —— 厂商与 mt6879 都不 dual-write。
+	 *   Values come from vendor conninfra.ko @0x2481c (consys_emi_set_remapping_reg_mt6897_gen),
+	 *   measured from disassembly: 0x364|0x1000, 0x368|0x1e00, 0x36c|0x1000, 0x370|0x1ca0
+	 *   (the last item in the mt6879 source is 0x1C60, MT6897 uses 0x1CA0).
+	 *   Write CONN_BUS_CR_BASE only -- neither the vendor nor mt6879 dual-writes.
 	 */
 	{
 		static const struct {
@@ -681,8 +681,8 @@ unsigned int consys_emi_set_remapping_reg_mt6897_gen(
 		}
 	}
 
-	/* ★ XAGA-LIVE：块活性 + 映射核对电池（v14）。
-	 * 目的见 tools/patches/probe_mt6897_block_liveness.py 的文件头。
+	/* XAGA-LIVE: block liveness + mapping check battery (v14).
+	 * For purpose see the file header of tools/patches/probe_mt6897_block_liveness.py.
 	 */
 	{
 		int _i;
@@ -737,7 +737,7 @@ unsigned int consys_emi_set_remapping_reg_mt6897_gen(
 			CONSYS_REG_READ(CONN_REG_CONN_INFRA_BUS_CR_ON_ADDR + 0x350),
 			CONSYS_REG_READ(CONN_REG_CONN_INFRA_BUS_CR_ON_ADDR + 0x354));
 
-		/* 最后一个「块选错了」的候选：ON 域的 bus_cr_on */
+		/* last candidate for "wrong block selected": bus_cr_on of the ON domain */
 		CONSYS_REG_WRITE(CONN_REG_CONN_INFRA_BUS_CR_ON_ADDR + 0x354, 0x8800);
 		pr_notice("XAGA-LIVE: buscr_on354 after write=0x%08x\n",
 			CONSYS_REG_READ(CONN_REG_CONN_INFRA_BUS_CR_ON_ADDR + 0x354));
@@ -785,7 +785,7 @@ unsigned int consys_emi_set_remapping_reg_mt6897_gen(
 		CONSYS_GEN_CONN2AP_REMAP_BT_PERI_BASE_ADDR_OFFSET_ADDR, 0x1E00, 0xFFFFF);
 	CONSYS_REG_WRITE_MASK(CONN_BUS_CR_BASE +
 		CONSYS_GEN_CONN2AP_REMAP_GPS_PERI_BASE_ADDR_OFFSET_ADDR, 0x1000, 0xFFFFF);
-	/* 厂商 MT6897 是 0x1CA0（MT6895 才是 0x1C60）*/
+	/* The vendor MT6897 uses 0x1CA0 (only MT6895 uses 0x1C60) */
 	CONSYS_REG_WRITE_MASK(CONN_BUS_CR_BASE +
 		CONSYS_GEN_SCPSYS_SRAM_BASE_ADDR_OFFSET_ADDR, 0x1CA0, 0xFFFFF);
 
