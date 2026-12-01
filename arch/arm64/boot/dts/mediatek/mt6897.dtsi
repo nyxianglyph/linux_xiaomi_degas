@@ -2,15 +2,17 @@
 /*
  * MediaTek MT6897 (MT8792) SoC — mainline bring-up, stage S1.
  *
- * 每一个数值都取自设备 bootloader 实际传入的 FDT
- * (reports/20260910-recovery/board.dtb)，那是最可信的硬件事实源。
- * 不确定的（时钟树编号、引脚表、电源域编号）先不写，等驱动落地再补。
+ * Every value comes from the FDT the bootloader actually passes in
+ * (reports/20260910-recovery/board.dtb), the most trustworthy hardware source.
+ * Anything uncertain (clock IDs, pin tables, power domain IDs) is left out
+ * until the driver exists.
  *
- * 单元数：厂商 DTB 的 / 与 /soc 都是 #address-cells=2 / #size-cells=2
- * （MT6895 主线移植用 1/1，直接套到这颗 SoC 上会错），本文件跟随厂商。
- * 中断单元数同理是 4（末位是 0），不是主线的 3。
+ * Cell counts: / and /soc in the vendor DTB both use #address-cells=2 /
+ * #size-cells=2 (the MT6895 mainline port uses 1/1, which would be wrong
+ * here); this file follows the vendor. Interrupt cells are likewise 4 (last
+ * one 0), not mainline's 3.
  *
- * ⚠️ GIC 基址有家族惯例与本机的冲突，见下方 gic 节点的注释。
+ * The GIC base differs from the family convention; see the gic node.
  */
 
 #include <dt-bindings/interrupt-controller/arm-gic.h>
@@ -25,7 +27,7 @@
 
 	interrupt-parent = <&gic>;
 
-	/* 没有时钟驱动前的临时时钟源：给 UART 用，让早期控制台能出字 */
+	/* 26 MHz root clock (also used directly by the UART) */
 	clk26m: clock-26m {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -48,11 +50,11 @@
 	};
 
 	/*
-	 * I2C 模块时钟占位（主线暂无 MT6897 topckgen 驱动）。
-	 * i2c-mt65xx 用 clk_get_rate("main") 算分频：SCL = f_real / (2 * div)，
-	 * 而 div 是按 f_assumed 算出来的 ⇒ SCL_actual = 目标频率 × f_real / f_assumed。
-	 * 故意把 f_assumed 取大：真实模块时钟若比它低，实际 SCL 只会更慢（安全方向）。
-	 * 真实频率待 recovery 侧 /sys/kernel/debug/clk/clk_summary 实测后修正。
+	 * I2C module clock stand-in for buses not yet wired to the real
+	 * imp_iic_wrap gates. i2c-mt65xx derives its divider from
+	 * clk_get_rate("main"): SCL_actual = target * f_real / f_assumed. The
+	 * real i2c_sel rate is 124.8 MHz (univpll_d5_d4), so a bus left on this
+	 * 26 MHz stand-in runs almost five times too fast; use the real gates.
 	 */
 	i2c_mclk: i2c-mclk {
 		compatible = "fixed-clock";
@@ -61,9 +63,8 @@
 	};
 
 	/*
-	 * MFG 参考时钟：mfgcfg BG3D gate 的父时钟。
-	 * 主线暂无 MT6897 topckgen 驱动，先用 fixed-clock 占位（LK/preloader
-	 * 已经把 MFGPLL 跑起来了，真实频率约 850MHz）。
+	 * MFG reference clock: parent of the mfgcfg BG3D gate. A fixed-clock
+	 * stand-in (LK/preloader already runs MFGPLL at about 850 MHz).
 	 */
 	mfg_ref_ck: mfg-ref-ck {
 		compatible = "fixed-clock";
@@ -92,7 +93,7 @@
 			};
 		};
 
-		/* 4x Cortex-A510（厂商 DTB 里每个核各占一个 cluster 位） */
+		/* 4x Cortex-A510 (each core has its own cluster slot in the vendor DTB) */
 		cpu0: cpu@0 {
 			device_type = "cpu";
 			compatible = "arm,cortex-a510";
@@ -161,16 +162,16 @@
 	};
 
 	/*
-	 * ⚠️ GIC 基址：厂商 DTB 的 /interrupt-controller 是
-	 *      0x0c400000 (dist, 0x40000) + 0x0c440000 (redist, 0x200000)
-	 *    而主线 MTK 全家族（mt6895 / mt8195 / mt8192 / mt8183）都在 0x0c000000，
-	 *    本机另有一个 mediatek,gic500 节点占着 0x0c000000+0x400000。
+	 * GIC base: the vendor DTB's /interrupt-controller is
+	 *      0x0c400000 (dist, 0x40000) + 0x0c440000 (redist, 0x200000),
+	 *    while the whole mainline MTK family (mt6895 / mt8195 / mt8192 /
+	 *    mt8183) uses 0x0c000000; this SoC also has a mediatek,gic500 node at
+	 *    0x0c000000+0x400000.
 	 *
-	 *    这里以厂商 DTB 为准（那是设备真在跑的配置）。
-	 *    若内核起不来（卡在 Calibrating / no timer），把下面两行换成：
+	 *    The vendor DTB wins here (it is what the device runs). If the kernel
+	 *    hangs at "Calibrating" / no timer, try instead:
 	 *        <0x0 0x0c000000 0x0 0x40000>,
 	 *        <0x0 0x0c040000 0x0 0x200000>;
-	 *    这两种各出一个 dtb 去试，是最经济的排查方式。
 	 */
 	gic: interrupt-controller@c400000 {
 		compatible = "arm,gic-v3";
@@ -191,11 +192,10 @@
 		ranges;
 
 		/*
-		 * 串口：兼容 "mediatek,mt6577-uart"，主线 8250_mtk 直接支持。
-		 * 但物理上 UART0 接在键盘底座排线上，且厂商 cmdline 有
-		 * mtk_printk_ctrl.disable_uart=1 —— 所以 S1 不指望串口，
-		 * 真正的控制台走 simple-framebuffer + fbcon（见板级 DTS）。
-		 * IRQ：厂商 DTB 是 SPI 250/251/252/253，不是 MT6895 的 141。
+		 * UART: compatible "mediatek,mt6577-uart", handled by mainline
+		 * 8250_mtk. The vendor cmdline sets mtk_printk_ctrl.disable_uart=1
+		 * and UART0 is not reachable on phones, so it is not the console.
+		 * IRQs are SPI 250/251/252/253 in the vendor DTB (not MT6895's 141).
 		 */
 		uart0: serial@11001000 {
 			compatible = "mediatek,mt6577-uart";
@@ -230,7 +230,7 @@
 			status = "disabled";
 		};
 
-		/* 看门狗：厂商 compatible 含 mediatek,mt6589-wdt，主线 mtk_wdt 已支持 */
+		/* Watchdog: vendor compatible includes mediatek,mt6589-wdt (mtk_wdt) */
 		watchdog: watchdog@1c00a000 {
 			compatible = "mediatek,mt6589-wdt";
 			reg = <0x0 0x1c00a000 0x0 0x100>;
@@ -238,11 +238,10 @@
 		};
 
 		/*
-		 * 以下节点先把「地址事实」登记下来，全部 status = "disabled"。
-		 * 等 clk-mt6897 / pinctrl-mt6897 落地后再逐个启用。
+		 * Pin control and the always-on clock/system controllers.
 		 */
 
-		/* 引脚控制器（厂商 DTB 10 段 reg） */
+		/* Pin controller (10 reg ranges, as in the vendor DTB) */
 		pio: pinctrl@10005000 {
 			compatible = "mediatek,mt6897-pinctrl";
 			reg = <0x0 0x10005000 0x0 0x1000>,
@@ -280,7 +279,7 @@
 			interrupts = <GIC_SPI 309 IRQ_TYPE_LEVEL_HIGH 0>;
 		};
 
-		/* 时钟/系统控制寄存器（先登记，等 clk-mt6897） */
+		/* Always-on clock and system controllers (clk-mt6897) */
 		topckgen: syscon@10000000 {
 			compatible = "mediatek,mt6897-topckgen", "syscon";
 			reg = <0x0 0x10000000 0x0 0x1000>;
@@ -339,9 +338,9 @@
 		};
 
 		/*
-		 * UFS —— 厂商直接用主线的 "mediatek,mt8183-ufshci" / "-ufsphy"，
-		 * 也就是 drivers/ufs/host/ufs-mediatek.c 已经是正确驱动，
-		 * 我们要做的只是补时钟/电源域，不必新写 UFS 驱动。
+		 * UFS: the vendor already uses mainline's "mediatek,mt8183-ufshci" /
+		 * "-ufsphy", so drivers/ufs/host/ufs-mediatek.c is the right driver;
+		 * only clocks and power domains are missing.
 		 */
 		ufsphy: ufsphy@112a0000 {
 			compatible = "mediatek,mt8183-ufsphy";
@@ -358,7 +357,7 @@
 			status = "disabled";
 		};
 
-		/* I2C（厂商 compatible 是 mt6897-i2c，主线需补 of_device_id） */
+		/* I2C (vendor compatible mt6897-i2c, matched in i2c-mt65xx) */
 		i2c0: i2c@11d00000 {
 			compatible = "mediatek,mt6897-i2c";
 			reg = <0x0 0x11d00000 0x0 0x1000>,
@@ -369,9 +368,9 @@
 			status = "disabled";
 		};
 		/*
-		 * i2c5 = 0x11f01000：外置充电 IC mt6375@0x34（厂商同名 i2c5）
-		 * i2c7 = 0x11d02000：电量计 mm8013@0x55（厂商同名 i2c7）+ fsa4480@0x43
-		 * 第二个 reg 是 APDMA 同步寄存器 —— mt6895_compat.apdma_sync = 1，必需。
+		 * The second reg is the APDMA sync register, required because
+		 * mt6895_compat sets apdma_sync = 1. (On TB375FC: i2c5 carries the
+		 * MT6375 @0x34, i2c7 the mm8013 gauge @0x55 and an fsa4480 @0x43.)
 		 */
 			i2c5: i2c@11f01000 {
 			compatible = "mediatek,mt6897-i2c";
@@ -412,7 +411,7 @@
 			status = "disabled";
 		};
 
-		/* SPMI（MT6363 PMIC 挂这条总线：按键/电量计/温控全在这上面） */
+		/* SPMI: MT6363 (keys, auxadc, thermal) and MT6368 sit on this bus */
 		spmi: spmi@1cc04000 {
 			compatible = "mediatek,mt6897-spmi";
 			reg = <0x0 0x1cc04000 0x0 0x8ff>,
@@ -422,7 +421,7 @@
 			reg-names = "pmif", "spmimst", "pmif-p", "spmimst-p";
 			clocks = <&clk26m>, <&clk26m>, <&clk26m>;
 			clock-names = "pmif_sys_ck", "pmif_tmr_ck", "spmimst_clk_mux";
-			/* PMIC INT 线接在 GPIO EINT 248 上（原厂 DTB 实测） */
+			/* PMIC INT line is GPIO EINT 248 (from the stock DTB) */
 			interrupts-extended = <&pio 248 IRQ_TYPE_LEVEL_HIGH>;
 			interrupt-names = "rcs_irq";
 			interrupt-controller;
@@ -449,7 +448,7 @@
 			};
 		};
 
-		/* Keypad 控制器（音量键等） */
+		/* Keypad controller (volume keys) */
 		keypad: kp@1c00e000 {
 			compatible = "mediatek,kp";
 			reg = <0x0 0x1c00e000 0x0 0x1000>;
@@ -526,9 +525,9 @@
 		};
 
 		/*
-		 * GPU：Mali-G615 MC6 (Valhall CSF 架构)。
-		 * 主线驱动为 panthor (arm,mali-valhall-csf)。
-		 * 中断号与厂商 DT 一致（JOB=586, MMU=585, GPU=584）。
+		 * GPU: Mali-G615 MC6 (Valhall CSF), mainline panthor
+		 * (arm,mali-valhall-csf). IRQs match the vendor DT (JOB=586,
+		 * MMU=585, GPU=584).
 		 */
 		gpu: gpu@13000000 {
 			compatible = "arm,mali-valhall-csf";
@@ -538,16 +537,16 @@
 				     <GIC_SPI 584 IRQ_TYPE_LEVEL_HIGH 0>;
 			interrupt-names = "job", "mmu", "gpu";
 			/*
-			 * 与 MT6895 参考树一致：core/coregroup/stacks。
-			 * coregroup = mfgcfg 的 BG3D gate —— 缺它 clk_disable_unused()
-			 * 会把 gate 关掉、GPU 跑起来后报 SError。
+			 * Same as the MT6895 tree: core/coregroup/stacks. coregroup is
+			 * the mfgcfg BG3D gate; without it clk_disable_unused() gates
+			 * it and the running GPU raises an SError.
 			 */
 			clocks = <&mfg_ref_ck>, <&mfgcfg 0>, <&mfg_ref_ck>;
 			clock-names = "core", "coregroup", "stacks";
 			status = "okay";
 		};
 
-		/* MFG 配置块（GPU 的 BG3D gate + MFG bring-up 驱动） */
+		/* MFG config block (GPU BG3D gate + MFG bring-up driver) */
 		mfgcfg: clock-controller@13fbf000 {
 			compatible = "mediatek,mt6897-mfg";
 			reg = <0x0 0x13fbf000 0x0 0x1000>;
@@ -555,13 +554,13 @@
 		};
 
 		/*
-		 * GPUEB（GPU Event Buffer）：GPU 电源/频率协处理器。
-		 * panthor 用 mtk_ipi 请它给 GPU 上电（MT6895 参考树的做法）。
-		 * 节点/表格取自厂商 DTB /soc/gpueb@13c00000。
+		 * GPUEB (GPU Event Buffer): the GPU power/frequency coprocessor;
+		 * panthor asks it over mtk_ipi to power the GPU (as on MT6895).
+		 * Node and tables from the vendor DTB /soc/gpueb@13c00000.
 		 *
-		 * ⚠ 厂商 recv-table 在 DTB 里是 11×5 个 cell（实测 fdtget = 55），
-		 *   而主线 gpueb 驱动按 4 元组解析（recv_item_num=4），所以这里取
-		 *   每组前 4 个。前 8 组与 mt6895 参考表逐项一致，可信。
+		 * The vendor recv-table has 11x5 cells (fdtget = 55) but the mainline
+		 * gpueb driver parses 4-tuples (recv_item_num=4), so only the first 4
+		 * of each group are kept. The first 8 groups match the mt6895 table.
 		 */
 		gpueb: gpueb@13c00000 {
 			compatible = "mediatek,gpueb";
@@ -609,7 +608,7 @@
 				"IPI_ID_CCF", "IPI_ID_GPUMPU", "IPI_ID_FAST_DVFS",
 				"CH_IPIR_C_MET", "CH_IPIS_C_MET", "IPI_ID_BRISKET";
 
-			/* 厂商 me_GPUEB_SHARED 保留区：0x7fe70000 + 0x180000（本板 no-map） */
+			/* vendor me_GPUEB_SHARED reservation: 0x7fe70000 + 0x180000 (no-map) */
 			gpueb_mem_addr = <0x0 0x7fe70000>;
 			gpueb_mem_size = <0x0 0x180000>;
 			gpueb_mem_table =
@@ -621,7 +620,7 @@
 		};
 
 		/*
-		 * MT6897 连接性（WiFi / 蓝牙 / GNSS）—— 原厂硬件节点
+		 * MT6897 connectivity (Wi-Fi / Bluetooth / GNSS), stock hardware nodes
 		 */
 		consys: consys@18000000 {
 			compatible = "mediatek,mt6897-consys";
