@@ -19,6 +19,7 @@
 #include "mt6897-xiaomi-degas-reserved.dtsi"
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/clock/mt6897-clk.h>
 
 / {
 	model = "Xiaomi 14T";
@@ -29,6 +30,7 @@
 		serial0 = &uart0;
 		i2c5 = &i2c5;
 		i2c7 = &i2c7;
+		i2c10 = &i2c10;
 	};
 
 	chosen {
@@ -121,4 +123,18 @@
 	clock-names = "sys_ck";
 	vusb33-supply = <&vusb33>;
 	mediatek,force-vbus;
+};
+
+/* Battery gauge; LK already muxes the pins for its own battery checks. */
+&i2c10 {
+	/* i2c_sel runs from univpll_d5_d4 (124.8 MHz), not the 26 MHz stand-in */
+	clocks = <&imp_iic_wrap_en CLK_IMPEN_AP_CLOCK_I2C10>,
+		 <&pericfg CLK_PERAOP_DMA_BCLK>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	fuel-gauge@55 {
+		compatible = "ti,bq28z610";
+		reg = <0x55>;
+	};
 };
