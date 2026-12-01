@@ -1239,6 +1239,18 @@ config SC8551_CHARGER
 	  part, applies safe protection defaults, and exposes it through
 	  the MediaTek charger class and a power_supply for the CP manager.
 
+config CHARGER_SC8541
+	tristate "SouthChip SC8541 charge pump"
+	depends on I2C
+	depends on CHARGER_CLASS # gates the drivers/power/supply/mediatek/ build
+	select REGMAP_I2C
+	default n
+	help
+	  SouthChip SC8541 2:1 charge-pump driver (Xiaomi 14T, degas).
+	  Probes the part, applies the stock protection setup from DT,
+	  keeps the pump disabled and exposes its ADC (VBUS, IBUS, die
+	  temperature, VBAT) through a read-only power_supply.
+
 
 config SC8561_CHARGER
 	tristate "SouthChip SC8561 charge pump"
