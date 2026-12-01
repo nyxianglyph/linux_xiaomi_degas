@@ -253,6 +253,103 @@
 	};
 };
 
+/*
+ * SC8541 2:1 charge pumps (master on i2c12, slave on i2c13). The driver keeps
+ * them disabled and only reports their ADC; values are the stock register
+ * codes. LK leaves GPIO161-164 in their SCL/SDA mode.
+ */
+&i2c12 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	charge-pump@6c {
+		compatible = "southchip,sc8541-master";
+		reg = <0x6c>;
+		southchip,vbat-ovp-dis = <0x00>;
+		southchip,vbat-ovp = <0x5a>;
+		southchip,vbat-ovp-alm-dis = <0x01>;
+		southchip,vbat-ovp-alm = <0x46>;
+		southchip,ibat-ocp-dis = <0x00>;
+		southchip,ibat-ocp = <0x7f>;
+		southchip,ibat-ocp-alm-dis = <0x01>;
+		southchip,ibat-ocp-alm = <0x50>;
+		southchip,ibus-ucp-dis = <0x00>;
+		southchip,vbus-in-range-dis = <0x00>;
+		southchip,vbus-pd-en = <0x00>;
+		southchip,vbus-ovp = <0x50>;
+		southchip,vbus-ovp-alm-dis = <0x01>;
+		southchip,vbus-ovp-alm = <0x50>;
+		southchip,ibus-ocp-dis = <0x00>;
+		southchip,ibus-ocp = <0x15>;
+		southchip,tshut-dis = <0x01>;
+		southchip,tsbus-flt-dis = <0x01>;
+		southchip,tsbat-flt-dis = <0x01>;
+		southchip,tdie-alm = <0xc8>;
+		southchip,tsbus-flt = <0x15>;
+		southchip,tsbat-flt = <0x15>;
+		southchip,vac1-ovp = <0x03>;
+		southchip,vac2-ovp = <0x03>;
+		southchip,vac1-pd-en = <0x00>;
+		southchip,vac2-pd-en = <0x00>;
+		southchip,fsw-set = <0x04>;
+		southchip,wd-timeout = <0x00>;
+		southchip,wd-timeout-dis = <0x01>;
+		southchip,ibat-sns-r = <0x00>;
+		southchip,ss-timeout = <0x07>;
+		southchip,ibus-ucp-fall-dg = <0x01>;
+		southchip,vout-ovp-dis = <0x00>;
+		southchip,vout-ovp = <0x03>;
+		southchip,pmid2out-uvp = <0x07>;
+		southchip,pmid2out-ovp = <0x07>;
+	};
+};
+
+&i2c13 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	charge-pump@6a {
+		compatible = "southchip,sc8541-slave";
+		reg = <0x6a>;
+		southchip,vbat-ovp-dis = <0x00>;
+		southchip,vbat-ovp = <0x5a>;
+		southchip,vbat-ovp-alm-dis = <0x01>;
+		southchip,vbat-ovp-alm = <0x46>;
+		southchip,ibat-ocp-dis = <0x00>;
+		southchip,ibat-ocp = <0x7f>;
+		southchip,ibat-ocp-alm-dis = <0x01>;
+		southchip,ibat-ocp-alm = <0x50>;
+		southchip,ibus-ucp-dis = <0x00>;
+		southchip,vbus-in-range-dis = <0x00>;
+		southchip,vbus-pd-en = <0x00>;
+		southchip,vbus-ovp = <0x50>;
+		southchip,vbus-ovp-alm-dis = <0x01>;
+		southchip,vbus-ovp-alm = <0x50>;
+		southchip,ibus-ocp-dis = <0x00>;
+		southchip,ibus-ocp = <0x15>;
+		southchip,tshut-dis = <0x01>;
+		southchip,tsbus-flt-dis = <0x01>;
+		southchip,tsbat-flt-dis = <0x01>;
+		southchip,tdie-alm = <0xc8>;
+		southchip,tsbus-flt = <0x15>;
+		southchip,tsbat-flt = <0x15>;
+		southchip,vac1-ovp = <0x03>;
+		southchip,vac2-ovp = <0x03>;
+		southchip,vac1-pd-en = <0x00>;
+		southchip,vac2-pd-en = <0x00>;
+		southchip,fsw-set = <0x04>;
+		southchip,wd-timeout = <0x00>;
+		southchip,wd-timeout-dis = <0x01>;
+		southchip,ibat-sns-r = <0x00>;
+		southchip,ss-timeout = <0x07>;
+		southchip,ibus-ucp-fall-dg = <0x01>;
+		southchip,vout-ovp-dis = <0x00>;
+		southchip,vout-ovp = <0x03>;
+		southchip,pmid2out-uvp = <0x07>;
+		southchip,pmid2out-ovp = <0x07>;
+	};
+};
+
 /* Battery gauge; LK already muxes the pins for its own battery checks. */
 &i2c10 {
 	/* i2c_sel runs from univpll_d5_d4 (124.8 MHz), not the 26 MHz stand-in */

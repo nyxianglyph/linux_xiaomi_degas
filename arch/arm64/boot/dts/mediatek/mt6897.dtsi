@@ -15,6 +15,7 @@
  * The GIC base differs from the family convention; see the gic node.
  */
 
+#include <dt-bindings/clock/mt6897-clk.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/phy/phy.h>
@@ -310,6 +311,11 @@
 			reg = <0x0 0x11f02000 0x0 0x1000>;
 			#clock-cells = <1>;
 		};
+		imp_iic_wrap_es: syscon@11cc4000 {
+			compatible = "mediatek,mt6897-imp_iic_wrap_es", "syscon";
+			reg = <0x0 0x11cc4000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
 		imp_iic_wrap_en: syscon@11b74000 {
 			compatible = "mediatek,mt6897-imp_iic_wrap_en", "syscon";
 			reg = <0x0 0x11b74000 0x0 0x1000>;
@@ -391,6 +397,34 @@
 			      <0x0 0x11300980 0x0 0x80>;
 			interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH 0>;
 			clocks = <&i2c_mclk>, <&i2c_mclk>;
+			clock-names = "main", "dma";
+			clock-div = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+			i2c12: i2c@11cc2000 {
+			compatible = "mediatek,mt6897-i2c";
+			reg = <0x0 0x11cc2000 0x0 0x1000>,
+			      <0x0 0x11300a80 0x0 0x80>;
+			interrupts = <GIC_SPI 198 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&imp_iic_wrap_es CLK_IMPES_AP_CLOCK_I2C12>,
+				 <&pericfg CLK_PERAOP_DMA_BCLK>;
+			clock-names = "main", "dma";
+			clock-div = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+			i2c13: i2c@11cc3000 {
+			compatible = "mediatek,mt6897-i2c";
+			reg = <0x0 0x11cc3000 0x0 0x1000>,
+			      <0x0 0x11300b00 0x0 0x80>;
+			interrupts = <GIC_SPI 199 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&imp_iic_wrap_es CLK_IMPES_AP_CLOCK_I2C13>,
+				 <&pericfg CLK_PERAOP_DMA_BCLK>;
 			clock-names = "main", "dma";
 			clock-div = <1>;
 			#address-cells = <1>;
