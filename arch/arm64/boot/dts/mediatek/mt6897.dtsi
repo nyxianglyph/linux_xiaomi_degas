@@ -331,6 +331,17 @@
 			#power-domain-cells = <1>;
 			/* bus protection of the conn domain lives in ifr-bus */
 			infracfg = <&ifr_bus>;
+			hw-voter-regmap = <&hwv>;
+			clocks = <&topckgen CLK_TOP_MMINFRA_SEL>,
+				 <&topckgen CLK_TOP_DISP0_SEL>,
+				 <&topckgen CLK_TOP_DISP1_SEL>,
+				 <&topckgen CLK_TOP_OVL0_SEL>,
+				 <&topckgen CLK_TOP_OVL1_SEL>;
+			clock-names = "mm_infra", "disp", "disp1", "ovl", "ovl1";
+		};
+		hwv: syscon@10320000 {
+			compatible = "mediatek,mt6897-hwv", "syscon";
+			reg = <0x0 0x10320000 0x0 0x2000>;
 		};
 
 		disp_pwm0: pwm@1100e000 {
