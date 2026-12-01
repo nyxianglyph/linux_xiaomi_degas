@@ -133,12 +133,15 @@ int ssusb_set_vbus(struct otg_switch_mtk *otg_sx, int is_on)
  * Xaga routes VBUS detection through its external Type-C controller. Match
  * the vendor MT6895 device-mode setup: this overrides the MAC's VBUS input,
  * not the physical VBUS supply. TCPM's DEVICE/NONE events assert/clear it.
+ * Boards with "mediatek,force-vbus" have no VBUS detection wired up yet and
+ * assert it whenever the device role is active.
  */
 static void ssusb_set_device_vbus(struct ssusb_mtk *ssusb, bool valid)
 {
+	struct otg_switch_mtk *otg_sx = &ssusb->otg_switch;
 	u32 u2_ctrl, misc;
 
-	if (!ssusb->otg_switch.sw_vbus_detect)
+	if (!otg_sx->sw_vbus_detect && !otg_sx->force_vbus)
 		return;
 
 	u2_ctrl = mtu3_readl(ssusb->ippc_base, SSUSB_U2_CTRL(0));

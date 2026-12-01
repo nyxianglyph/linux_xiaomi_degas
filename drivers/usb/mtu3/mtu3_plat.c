@@ -304,6 +304,7 @@ static int get_ssusb_rscs(struct platform_device *pdev, struct ssusb_mtk *ssusb)
 	otg_sx->manual_drd_enabled =
 		of_property_read_bool(node, "enable-manual-drd");
 	otg_sx->role_sw_used = of_property_read_bool(node, "usb-role-switch");
+	otg_sx->force_vbus = of_property_read_bool(node, "mediatek,force-vbus");
 
 	/* can't disable port0 when use dual-role mode */
 	ssusb->u2p_dis_msk &= ~0x1;

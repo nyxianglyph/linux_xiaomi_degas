@@ -209,6 +209,8 @@ struct mtu3_gpd_ring {
 * @role_lock : serialize role work with local unbound-device recovery
 * @recovery_registered : local recovery sysfs group is installed
 * @sw_vbus_detect : external Type-C controller supplies device VBUS validity
+* @force_vbus : no VBUS detection is wired up, assert VBUS-valid in the
+*		device role
 * @role_switch_failed : retry a role whose hardware transition did not complete
 * @desired_role : role desired to switch
 * @default_role : default mode while usb role is USB_ROLE_NONE
@@ -227,6 +229,7 @@ struct otg_switch_mtk {
 	struct mutex role_lock;
 	bool recovery_registered;
 	bool sw_vbus_detect;
+	bool force_vbus;
 	bool role_switch_failed;
 	enum usb_role desired_role;
 	enum usb_role default_role;
