@@ -30,6 +30,21 @@
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
 		clock-frequency = <26000000>;
+		clock-output-names = "clk26m";
+	};
+
+	clk32k: clock-32k {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <32000>;
+		clock-output-names = "clk32k";
+	};
+
+	ulposc: clock-ulposc {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <588000000>;
+		clock-output-names = "ulposc";
 	};
 
 	/*
@@ -240,12 +255,29 @@
 			      <0x0 0x11eb0000 0x0 0x1000>,
 			      <0x0 0x11f20000 0x0 0x1000>,
 			      <0x0 0x11f30000 0x0 0x1000>;
+			reg-names = "gpio", "iocfg_rt", "iocfg_rm", "iocfg_bl",
+				    "iocfg_bm", "iocfg_br", "iocfg_lb", "iocfg_lt",
+				    "iocfg_tm", "iocfg_tl";
 			gpio-controller;
 			#gpio-cells = <2>;
+			gpio-ranges = <&pio 0 0 232>;
 			interrupt-controller;
 			#interrupt-cells = <2>;
+			mediatek,eint = <&apirq>;
 			/* Required by SPI touch GPIO descriptors and GPIO9 EINT. */
 			status = "okay";
+		};
+
+		apirq: apirq@11ce0000 {
+			compatible = "mediatek,mt6983-eint";
+			reg = <0x0 0x11ce0000 0x0 0x1000>,
+			      <0x0 0x11de0000 0x0 0x1000>,
+			      <0x0 0x11e90000 0x0 0x1000>,
+			      <0x0 0x11fe0000 0x0 0x1000>,
+			      <0x0 0x1c01e000 0x0 0x1000>;
+			reg-names = "eint-e", "eint-s", "eint-w", "eint-n",
+				    "eint-c";
+			interrupts = <GIC_SPI 309 IRQ_TYPE_LEVEL_HIGH 0>;
 		};
 
 		/* 时钟/系统控制寄存器（先登记，等 clk-mt6897） */
@@ -267,6 +299,16 @@
 		pericfg: syscon@11036000 {
 			compatible = "mediatek,mt6897-pericfg_ao", "syscon";
 			reg = <0x0 0x11036000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		vlp_cksys: syscon@1c013000 {
+			compatible = "mediatek,mt6897-vlp_cksys", "syscon";
+			reg = <0x0 0x1c013000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
+		imp_iic_wrap_en: syscon@11b74000 {
+			compatible = "mediatek,mt6897-imp_iic_wrap_en", "syscon";
+			reg = <0x0 0x11b74000 0x0 0x1000>;
 			#clock-cells = <1>;
 		};
 		ifr_bus: syscon@1002c000 {
@@ -334,6 +376,19 @@
 			clocks = <&i2c_mclk>, <&i2c_mclk>;
 				clock-names = "main", "dma";
 				clock-div = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+			i2c10: i2c@11b72000 {
+			compatible = "mediatek,mt6897-i2c";
+			reg = <0x0 0x11b72000 0x0 0x1000>,
+			      <0x0 0x11300980 0x0 0x80>;
+			interrupts = <GIC_SPI 196 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&i2c_mclk>, <&i2c_mclk>;
+			clock-names = "main", "dma";
+			clock-div = <1>;
 			#address-cells = <1>;
 			#size-cells = <0>;
 			status = "disabled";
