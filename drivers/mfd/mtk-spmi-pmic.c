@@ -592,12 +592,14 @@ static int mtk_spmi_pmic_probe(struct spmi_device *sdev)
 		 * cells against a dead interrupt chain leaves children
 		 * (accdet) permanently without their IRQs.
 		 */
-		if (core->irq <= 0) {  /* irq 0 = no interrupt domain (polling mode), same degraded path */
+		if (core->irq == -EPROBE_DEFER)
+			return dev_err_probe(&sdev->dev, core->irq,
+					     "PMIC irq parent not ready\n");
+		if (core->irq <= 0) {
 			/*
-			 * xaga: pinctrl-EINT is not ported yet, so there is no interrupt domain for now.
-			 * Degrade to polling mode: do not create the interrupt domain, expand the DT child nodes directly --
-			 * mtk-spmi-keys is a pure polling driver, keys work as usual;
-			 * cells that need interrupts (regulator/accdet etc.) are not enabled in this mode.
+			 * No interrupt described: polling mode. Expand the DT
+			 * child nodes directly; mtk-spmi-keys polls and works,
+			 * cells that need interrupts (regulator, accdet) do not.
 			 */
 			dev_warn(&sdev->dev,
 				 "PMIC irq unavailable (%d), polling mode\n",
@@ -605,8 +607,6 @@ static int mtk_spmi_pmic_probe(struct spmi_device *sdev)
 			core->irq_domain = NULL;
 			return devm_of_platform_populate(&sdev->dev);
 		}
-		return dev_err_probe(&sdev->dev, core->irq,
-				     "PMIC irq parent not ready\n");
 
 		ret = mtk_spmi_pmic_irq_init(core);
 		if (ret)
