@@ -7,6 +7,7 @@
  * Author: Chunfeng Yun <chunfeng.yun@mediatek.com>
  */
 
+#include <linux/of_graph.h>
 #include <linux/string_choices.h>
 #include "mtu3.h"
 #include "mtu3_dr.h"
@@ -463,8 +464,10 @@ int ssusb_otg_switch_init(struct ssusb_mtk *ssusb)
 
 	INIT_WORK(&otg_sx->dr_work, ssusb_mode_sw_work);
 	mutex_init(&otg_sx->role_lock);
+	/* A Type-C connector feeding the role switch also reports VBUS. */
 	otg_sx->sw_vbus_detect = otg_sx->role_sw_used &&
-		of_machine_is_compatible("xiaomi,xaga");
+		(of_machine_is_compatible("xiaomi,xaga") ||
+		 of_graph_is_present(ssusb->dev->of_node));
 
 	if (otg_sx->manual_drd_enabled)
 		ssusb_dr_debugfs_init(ssusb);
