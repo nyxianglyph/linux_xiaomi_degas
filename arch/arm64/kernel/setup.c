@@ -264,7 +264,7 @@ static int __init __maybe_unused xaga_gpu_power_on(void)
 #define XAGA_TOP_PA	0x10000000UL
 #define XAGA_GPIO_PA	0x10005000UL
 
-static int __init xaga_i2c_power_on(void)
+static int __init __maybe_unused xaga_i2c_power_on(void)
 {
 	void __iomem *impc = ioremap(XAGA_IMPC_PA, 0x1000);
 	void __iomem *peri = ioremap(XAGA_PERI_PA, 0x1000);
@@ -661,7 +661,9 @@ static int __init xaga_i2c_power_on(void)
 
 	return 0;
 }
+#ifdef CONFIG_XAGA_BOARD_QUIRKS
 postcore_initcall(xaga_i2c_power_on);
+#endif
 
 static int num_standard_resources;
 static struct resource *standard_resources;
@@ -986,7 +988,7 @@ static const char * __init xaga_model_name(void)
  * error) before failing the part-id read, so disable the nodes that do
  * not belong to the detected variant.
  */
-static void __init xaga_disable_wrong_pumps(void *fdt)
+static void __init __maybe_unused xaga_disable_wrong_pumps(void *fdt)
 {
 	static const char * const sc8551[] = {
 		"southchip,sc8551-master", "southchip,sc8551-slave",
@@ -1015,7 +1017,7 @@ static void __init xaga_disable_wrong_pumps(void *fdt)
 static void __init xaga_override_model(void)
 {
 	const void *old_fdt = initial_boot_params;
-	const char *model = xaga_model_name();
+	const char *model __maybe_unused = xaga_model_name();
 	int old_size = fdt_totalsize(old_fdt);
 	int new_size = old_size + 4096;
 	void *new_fdt;
@@ -1034,6 +1036,7 @@ static void __init xaga_override_model(void)
 		return;
 	}
 
+#ifdef CONFIG_XAGA_BOARD_QUIRKS
 	err = fdt_setprop_string(new_fdt, 0, "model", model);
 	if (err) {
 		pr_err("XAGA-DTB: fdt_setprop_string(model) failed: %d\n", err);
@@ -1055,6 +1058,7 @@ static void __init xaga_override_model(void)
 	if (err)
 		pr_err("XAGA-DTB: fdt_setprop_string(hwid-country) failed: %d\n",
 		       err);
+#endif
 
 	/*
 	 * LK's /chosen/atag,devinfo is the efuse shadow table. xaga_capture_lk_devinfo()
@@ -1083,12 +1087,16 @@ static void __init xaga_override_model(void)
 				xaga_devinfo_words);
 	}
 
+#ifdef CONFIG_XAGA_BOARD_QUIRKS
 	xaga_disable_wrong_pumps(new_fdt);
+#endif
 
 	initial_boot_params = new_fdt;
 	initial_boot_params_pa = __pa(new_fdt);
+#ifdef CONFIG_XAGA_BOARD_QUIRKS
 	pr_info("XAGA-DTB: dynamic model: %s (sku=%s country=%s)\n",
 		model, xaga_hwid_sku, xaga_hwid_country);
+#endif
 }
 
 /*
@@ -1173,14 +1181,13 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * region, paging_init() will exclude it from the direct map, and
 	 * unflatten_device_tree() builds the driver tree from ours.
 	 */
-	extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_start[];
-	extern char _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_end[];
+#ifdef CONFIG_ARM64_LK_FDT_OVERRIDE
+	extern char __lk_board_dtb_start[];
+	extern char __lk_board_dtb_end[];
 	if (acpi_disabled) {
-		pr_info("XAGA-DTB: overriding LK FDT with embedded "
-			"mt6895-xiaomi-xaga.dtb (%d bytes)\n",
-			(int)(_binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_end -
-			      _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_start));
-		initial_boot_params = _binary_arch_arm64_boot_dts_mediatek_mt6895_xiaomi_xaga_dtb_start;
+		pr_info("LK-DTB: overriding LK FDT with embedded board DTB (%d bytes)\n",
+			(int)(__lk_board_dtb_end - __lk_board_dtb_start));
+		initial_boot_params = __lk_board_dtb_start;
 
 		/*
 		 * LK's cmdline was already captured by setup_machine_fdt()
@@ -1238,6 +1245,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 			strncat(boot_command_line, " panic=15",
 				COMMAND_LINE_SIZE - strlen(boot_command_line) - 1);
 	}
+#endif /* CONFIG_ARM64_LK_FDT_OVERRIDE */
 
 	/*
 	 * Initialise the static keys early as they may be enabled by the
@@ -1393,7 +1401,7 @@ device_initcall_sync(check_mmu_enabled_at_boot);
 #define XAGA_MINIRDUMP_BASE	0x48170000UL
 #define XAGA_MRDUMP_ELF_MARKER	0x464c4581U	/* 0x81 'E' 'L' 'F' */
 
-static int __init xaga_clear_minirdump_marker(void)
+static int __init __maybe_unused xaga_clear_minirdump_marker(void)
 {
 	void __iomem *va;
 	u32 magic;
@@ -1413,4 +1421,6 @@ static int __init xaga_clear_minirdump_marker(void)
 	iounmap(va);
 	return 0;
 }
+#ifdef CONFIG_XAGA_BOARD_QUIRKS
 late_initcall(xaga_clear_minirdump_marker);
+#endif

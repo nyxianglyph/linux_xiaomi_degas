@@ -188,6 +188,38 @@ config ARCH_MEDIATEK
 	  This enables support for MediaTek MT27xx, MT65xx, MT76xx
 	  & MT81xx ARMv8 SoCs
 
+config ARM64_LK_FDT_OVERRIDE
+	bool "Replace the MediaTek LK FDT with an embedded board DTB"
+	depends on ARCH_MEDIATEK && OF
+	default y
+	help
+	  MediaTek phone LKs hand over their Android device tree. With this
+	  option setup_arch() keeps LK's cmdline, ramoops geometry and
+	  /chosen/atag,devinfo, then switches to a board DTB built into the
+	  kernel image.
+
+choice
+	prompt "Embedded board DTB"
+	depends on ARM64_LK_FDT_OVERRIDE
+	default ARM64_LK_FDT_XAGA
+
+config ARM64_LK_FDT_XAGA
+	bool "Xiaomi xaga (MT6895)"
+
+config ARM64_LK_FDT_DEGAS
+	bool "Xiaomi degas (MT6897)"
+
+endchoice
+
+config XAGA_BOARD_QUIRKS
+	bool "xaga-only early setup quirks"
+	depends on ARCH_MEDIATEK
+	default ARM64_LK_FDT_XAGA
+	help
+	  MT6895 xaga register pokes and LK interfaces at fixed addresses
+	  (i2c5 clock bring-up, mini-rdump marker at 0x48170000, hwid based
+	  model and charge pump selection). Do not enable on other boards.
+
 config ARCH_MESON
 	bool "Amlogic Platforms"
 	help

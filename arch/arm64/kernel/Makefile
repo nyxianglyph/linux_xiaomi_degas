@@ -92,8 +92,12 @@ endif
 # for cleaning
 subdir- += vdso vdso32
 
-obj-y += xaga-dtb.o
-# Build a private copy via the standard DTC rules, including DTS dependencies.
-# This also keeps parallel Image and dtbs builds from writing the same file.
-targets += xaga-board.dtb
-$(obj)/xaga-dtb.o: $(obj)/xaga-board.dtb
+# Board DTB that replaces LK's FDT (CONFIG_ARM64_LK_FDT_OVERRIDE).
+# Built as a private copy via the standard DTC rules, including DTS
+# dependencies, so parallel Image and dtbs builds never write the same file.
+lk-board-$(CONFIG_ARM64_LK_FDT_XAGA)	:= xaga-board
+lk-board-$(CONFIG_ARM64_LK_FDT_DEGAS)	:= degas-board
+obj-$(CONFIG_ARM64_LK_FDT_OVERRIDE)	+= lk-dtb.o
+targets += $(lk-board-y).dtb
+$(obj)/lk-dtb.o: $(obj)/$(lk-board-y).dtb
+AFLAGS_lk-dtb.o += -DLK_BOARD_DTB=\"$(obj)/$(lk-board-y).dtb\"
