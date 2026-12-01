@@ -1309,7 +1309,6 @@ struct scp *init_scp(struct platform_device *pdev,
 	if (!scp)
 		return ERR_PTR(-ENOMEM);
 
-	pr_emerg("SCPSYS-DIAG: init_scp enter\n");
 	scp->ctrl_reg.pwr_sta_offs = scp_ctrl_reg->pwr_sta_offs;
 	scp->ctrl_reg.pwr_sta2nd_offs = scp_ctrl_reg->pwr_sta2nd_offs;
 
@@ -1320,7 +1319,6 @@ struct scp *init_scp(struct platform_device *pdev,
 	if (IS_ERR(scp->base))
 		return ERR_CAST(scp->base);
 
-	pr_emerg("SCPSYS-DIAG: before domains kcalloc\n");
 	scp->domains = devm_kcalloc(&pdev->dev,
 				num, sizeof(*scp->domains), GFP_KERNEL);
 	if (!scp->domains)
@@ -1333,7 +1331,6 @@ struct scp *init_scp(struct platform_device *pdev,
 	if (!pd_data->domains)
 		return ERR_PTR(-ENOMEM);
 
-	pr_emerg("SCPSYS-DIAG: before infracfg lookup\n");
 	scp->infracfg = syscon_regmap_lookup_by_phandle(pdev->dev.of_node,
 			"infracfg");
 	if (IS_ERR(scp->infracfg)) {
@@ -1403,7 +1400,6 @@ struct scp *init_scp(struct platform_device *pdev,
 		return ERR_CAST(scp->hwv_regmap);
 	}
 
-	pr_emerg("SCPSYS-DIAG: before regulator loop\n");
 	for (i = 0; i < num; i++) {
 		struct scp_domain *scpd = &scp->domains[i];
 		const struct scp_domain_data *data = &scp_domain_data[i];
@@ -1429,7 +1425,6 @@ struct scp *init_scp(struct platform_device *pdev,
 
 		scpd->data = data;
 
-		pr_emerg("SCPSYS-DIAG: domain %d clk setup\n", i);
 		ret = init_basic_clks(pdev, scpd->clk, data->basic_clk_name);
 		if (ret)
 			return ERR_PTR(ret);
@@ -1488,7 +1483,6 @@ struct scp *init_scp(struct platform_device *pdev,
 		}
 	}
 
-	pr_emerg("SCPSYS-DIAG: init_scp return\n");
 	return scp;
 }
 EXPORT_SYMBOL(init_scp);
