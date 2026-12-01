@@ -1216,8 +1216,16 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 			if (!left) {
 				pr_warn("XAGA-RAMOOPS: no room in cmdline\n");
 			} else {
+				/*
+				 * xaga keeps its own record_size/ecc. Other boards
+				 * use LK's geometry with ramoops defaults, the same
+				 * layout the stock kernel uses, so Android can read
+				 * our console log back after a reset.
+				 */
 				n = snprintf(boot_command_line + used, left,
-					     " %s ramoops.record_size=0x20000 ramoops.ecc=16",
+					     IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS) ?
+					     " %s ramoops.record_size=0x20000 ramoops.ecc=16" :
+					     " %s",
 					     xaga_lk_ramoops);
 				if (n < 0 || (size_t)n >= left)
 					pr_warn("XAGA-RAMOOPS: cmdline truncated\n");
