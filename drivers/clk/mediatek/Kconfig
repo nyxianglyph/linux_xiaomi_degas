@@ -1124,6 +1124,15 @@ config COMMON_CLK_MT6895_AFE
 	  gates ("mediatek,mt6895-afe" provider node), consumed by the
 	  MT6895 ASoC AFE driver.
 
+config COMMON_CLK_MT6897
+	bool "Clock driver for MediaTek MT6897"
+	depends on ARM64 || COMPILE_TEST
+	select COMMON_CLK_MEDIATEK
+	help
+	  This driver supports the MediaTek MT6897 always-on clock
+	  controllers: topckgen, apmixedsys, vlp_cksys, infracfg_ao,
+	  pericfg_ao and the imp_iic_wrap I2C clock gates.
+
 config COMMON_CLK_MT8365
 	tristate "Clock driver for MediaTek MT8365"
 	depends on ARCH_MEDIATEK || COMPILE_TEST
