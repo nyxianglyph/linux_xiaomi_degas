@@ -92,10 +92,12 @@
 &u2port0 {
 	clocks = <&clk26m>;
 	clock-names = "ref";
-	/* PHY tuning from the stock degas DTB */
+	/*
+	 * PHY tuning from the stock degas DTB. efuse-intr is the stock
+	 * fallback when the efuse cell is blank (no nvmem provider yet).
+	 */
+	mediatek,efuse-intr = <0x25>;
 	mediatek,eye-vrt = <0x05>;
-	mediatek,rx-sqth = <0x02>;
-	mediatek,discth = <0x09>;
 };
 
 &u3port0 {

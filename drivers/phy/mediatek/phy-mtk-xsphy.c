@@ -8,11 +8,13 @@
  */
 
 #include <dt-bindings/phy/phy.h>
+#include <linux/bitfield.h>
 #include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/iopoll.h>
 #include <linux/mfd/syscon.h>
 #include <linux/module.h>
+#include <linux/of.h>
 #include <linux/of_address.h>
 #include <linux/phy/phy.h>
 #include <linux/platform_device.h>
@@ -47,6 +49,7 @@
 #define P2F_USB_FM_VALID	BIT(0)
 
 #define XSP_USBPHYACR0	((SSUSB_SIFSLV_U2PHY_COM) + 0x00)
+#define P2A0_RG_USB20_TX_PH_ROT_SEL	GENMASK(26, 24)
 #define P2A0_RG_INTR_EN	BIT(5)
 
 #define XSP_USBPHYACR1		((SSUSB_SIFSLV_U2PHY_COM) + 0x04)
@@ -59,10 +62,39 @@
 #define P2A5_RG_HSTX_SRCTRL		GENMASK(14, 12)
 
 #define XSP_USBPHYACR6		((SSUSB_SIFSLV_U2PHY_COM) + 0x018)
+#define P2A6_RG_U2_PHY_REV6	GENMASK(31, 30)
+#define P2A6_RG_U2_PHY_REV1	BIT(25)
 #define P2A6_RG_BC11_SW_EN	BIT(23)
 #define P2A6_RG_OTG_VBUSCMP_EN	BIT(20)
 
+#define XSP_USBPHYACR4		((SSUSB_SIFSLV_U2PHY_COM) + 0x020)
+#define P2A4_RG_USB20_GPIO_CTL	BIT(9)
+#define P2A4_USB20_GPIO_MODE	BIT(8)
+#define P2A4_U2_GPIO_CTR_MSK	(P2A4_RG_USB20_GPIO_CTL | P2A4_USB20_GPIO_MODE)
+
+#define XSP_U2PHYDTM0		((SSUSB_SIFSLV_U2PHY_COM) + 0x068)
+#define P2D_FORCE_UART_EN	BIT(26)
+#define P2D_FORCE_DATAIN	BIT(23)
+#define P2D_FORCE_DM_PULLDOWN	BIT(21)
+#define P2D_FORCE_DP_PULLDOWN	BIT(20)
+#define P2D_FORCE_XCVRSEL	BIT(19)
+#define P2D_FORCE_SUSPENDM	BIT(18)
+#define P2D_FORCE_TERMSEL	BIT(17)
+#define P2D_RG_DATAIN		GENMASK(13, 10)
+#define P2D_RG_DMPULLDOWN	BIT(7)
+#define P2D_RG_DPPULLDOWN	BIT(6)
+#define P2D_RG_XCVRSEL		GENMASK(5, 4)
+#define P2D_RG_SUSPENDM		BIT(3)
+#define P2D_RG_TERMSEL		BIT(2)
+#define P2D_DTM0_PART_MASK \
+		(P2D_FORCE_DATAIN | P2D_FORCE_DM_PULLDOWN | \
+		 P2D_FORCE_DP_PULLDOWN | P2D_FORCE_XCVRSEL | \
+		 P2D_FORCE_SUSPENDM | P2D_FORCE_TERMSEL | \
+		 P2D_RG_DMPULLDOWN | P2D_RG_DPPULLDOWN | \
+		 P2D_RG_TERMSEL)
+
 #define XSP_U2PHYDTM1		((SSUSB_SIFSLV_U2PHY_COM) + 0x06C)
+#define P2D_RG_UART_EN		BIT(16)
 #define P2D_FORCE_IDDIG		BIT(9)
 #define P2D_RG_VBUSVALID	BIT(5)
 #define P2D_RG_SESSEND		BIT(4)
@@ -109,11 +141,23 @@ struct xsphy_instance {
 	int eye_term;
 };
 
+struct mtk_xsphy_pdata {
+	/*
+	 * The bootloader (MediaTek LK) parks the u2 port in its L2 power-off
+	 * state (forced suspend, XCVRSEL/TERMSEL forced, REV1 and BC1.1
+	 * switch set) before jumping to the kernel. Power-on must walk the
+	 * transceiver back out of it, as the downstream driver does, or the
+	 * D+ pull-up never reaches the cable.
+	 */
+	bool u2_lk_handover;
+};
+
 struct mtk_xsphy {
 	struct device *dev;
 	void __iomem *glb_base;	/* only shared u3 sif */
 	int src_ref_clk; /* MHZ, reference clock for slew rate calibrate */
 	int src_coef;    /* coefficient for slew rate calibrate */
+	bool u2_lk_handover;
 	int nphys;
 	struct xsphy_instance *phys[] __counted_by(nphys);
 };
@@ -187,17 +231,87 @@ static void u2_phy_instance_init(struct mtk_xsphy *xsphy,
 	mtk_phy_set_bits(pbase + XSP_USBPHYACR0, P2A0_RG_INTR_EN);
 }
 
+/* Bring the u2 transceiver out of the bootloader's L2 power-off state. */
+static void u2_phy_lk_handover_on(struct xsphy_instance *inst)
+{
+	void __iomem *pbase = inst->port_base;
+
+	/* pulse SUSPENDM under force, then hand it back to the controller */
+	mtk_phy_set_bits(pbase + XSP_U2PHYDTM0, P2D_FORCE_SUSPENDM);
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0, P2D_RG_SUSPENDM);
+	mtk_phy_set_bits(pbase + XSP_U2PHYDTM0, P2D_RG_SUSPENDM);
+	udelay(30);
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0,
+			   P2D_FORCE_SUSPENDM | P2D_RG_SUSPENDM);
+
+	/* leave UART and GPIO modes */
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0, P2D_FORCE_UART_EN);
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM1, P2D_RG_UART_EN);
+	mtk_phy_clear_bits(pbase + XSP_USBPHYACR4, P2A4_U2_GPIO_CTR_MSK);
+
+	/* drop the forced XCVRSEL/TERMSEL/DATAIN/pull-down overrides */
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0,
+			   P2D_RG_XCVRSEL | P2D_RG_DATAIN | P2D_DTM0_PART_MASK);
+
+	/* DP/DM back from the BC1.1 path to the transceiver */
+	mtk_phy_clear_bits(pbase + XSP_USBPHYACR6, P2A6_RG_BC11_SW_EN);
+
+	mtk_phy_clear_bits(pbase + XSP_USBPHYACR0, P2A0_RG_USB20_TX_PH_ROT_SEL);
+
+	mtk_phy_update_bits(pbase + XSP_USBPHYACR6,
+			    P2A6_RG_U2_PHY_REV6 | P2A6_RG_U2_PHY_REV1,
+			    FIELD_PREP(P2A6_RG_U2_PHY_REV6, 1));
+}
+
+/* Park the u2 transceiver the way the bootloader expects to find it. */
+static void u2_phy_lk_handover_off(struct xsphy_instance *inst)
+{
+	void __iomem *pbase = inst->port_base;
+	bool l2 = inst->phy->attrs.mode == PHY_MODE_INVALID;
+
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0, P2D_FORCE_UART_EN);
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM1, P2D_RG_UART_EN);
+	mtk_phy_clear_bits(pbase + XSP_USBPHYACR4, P2A4_U2_GPIO_CTR_MSK);
+	mtk_phy_clear_bits(pbase + XSP_USBPHYACR6, P2A6_RG_BC11_SW_EN);
+
+	mtk_phy_set_bits(pbase + XSP_U2PHYDTM0,
+			 P2D_RG_SUSPENDM | P2D_FORCE_SUSPENDM);
+	mdelay(2);
+
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0, P2D_RG_DATAIN);
+	mtk_phy_set_bits(pbase + XSP_U2PHYDTM0,
+			 FIELD_PREP(P2D_RG_XCVRSEL, 1) | P2D_DTM0_PART_MASK);
+
+	mtk_phy_update_field(pbase + XSP_USBPHYACR6, P2A6_RG_U2_PHY_REV6, 1);
+	if (l2)
+		mtk_phy_set_bits(pbase + XSP_USBPHYACR6, P2A6_RG_U2_PHY_REV1);
+	udelay(800);
+
+	mtk_phy_clear_bits(pbase + XSP_U2PHYDTM0, P2D_RG_SUSPENDM);
+	udelay(1);
+
+	/* BC1.1 switch on is the L2 power-off mode */
+	if (l2)
+		mtk_phy_set_bits(pbase + XSP_USBPHYACR6, P2A6_RG_BC11_SW_EN);
+}
+
 static void u2_phy_instance_power_on(struct mtk_xsphy *xsphy,
 				     struct xsphy_instance *inst)
 {
 	void __iomem *pbase = inst->port_base;
 	u32 index = inst->index;
 
+	if (xsphy->u2_lk_handover)
+		u2_phy_lk_handover_on(inst);
+
 	mtk_phy_set_bits(pbase + XSP_USBPHYACR6, P2A6_RG_OTG_VBUSCMP_EN);
 
 	mtk_phy_update_bits(pbase + XSP_U2PHYDTM1,
 			    P2D_RG_VBUSVALID | P2D_RG_AVALID | P2D_RG_SESSEND,
 			    P2D_RG_VBUSVALID | P2D_RG_AVALID);
+
+	if (xsphy->u2_lk_handover)
+		udelay(800);	/* PLL settle, as downstream */
 
 	dev_dbg(xsphy->dev, "%s(%d)\n", __func__, index);
 }
@@ -213,6 +327,9 @@ static void u2_phy_instance_power_off(struct mtk_xsphy *xsphy,
 	mtk_phy_update_bits(pbase + XSP_U2PHYDTM1,
 			    P2D_RG_VBUSVALID | P2D_RG_AVALID | P2D_RG_SESSEND,
 			    P2D_RG_SESSEND);
+
+	if (xsphy->u2_lk_handover)
+		u2_phy_lk_handover_off(inst);
 
 	dev_dbg(xsphy->dev, "%s(%d)\n", __func__, index);
 }
@@ -501,7 +618,12 @@ static const struct phy_ops mtk_xsphy_ops = {
 	.owner		= THIS_MODULE,
 };
 
+static const struct mtk_xsphy_pdata mt6897_xsphy_pdata = {
+	.u2_lk_handover = true,
+};
+
 static const struct of_device_id mtk_xsphy_id_table[] = {
+	{ .compatible = "mediatek,mt6897-xsphy", .data = &mt6897_xsphy_pdata },
 	{ .compatible = "mediatek,xsphy", },
 	{ },
 };
@@ -511,6 +633,7 @@ static int mtk_xsphy_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct device_node *np = dev->of_node;
+	const struct mtk_xsphy_pdata *pdata;
 	struct phy_provider *provider;
 	struct resource *glb_res;
 	struct mtk_xsphy *xsphy;
@@ -525,6 +648,9 @@ static int mtk_xsphy_probe(struct platform_device *pdev)
 
 	xsphy->nphys = nphys;
 	xsphy->dev = dev;
+	pdata = of_device_get_match_data(dev);
+	if (pdata)
+		xsphy->u2_lk_handover = pdata->u2_lk_handover;
 	platform_set_drvdata(pdev, xsphy);
 
 	glb_res = platform_get_resource(pdev, IORESOURCE_MEM, 0);

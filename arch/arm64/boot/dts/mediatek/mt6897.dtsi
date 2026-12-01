@@ -406,7 +406,7 @@
 		};
 
 		u2phy0: usb-phy@11e40000 {
-			compatible = "mediatek,xsphy";
+			compatible = "mediatek,mt6897-xsphy", "mediatek,xsphy";
 			reg = <0x0 0x11e43000 0x0 0x200>;
 			#address-cells = <2>;
 			#size-cells = <2>;
