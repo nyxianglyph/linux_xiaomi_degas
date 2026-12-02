@@ -592,12 +592,11 @@
 				     <GIC_SPI 584 IRQ_TYPE_LEVEL_HIGH 0>;
 			interrupt-names = "job", "mmu", "gpu";
 			/*
-			 * Same as the MT6895 tree: core/coregroup/stacks. coregroup is
-			 * the mfgcfg BG3D gate; without it clk_disable_unused() gates
-			 * it and the running GPU raises an SError.
+			 * The GPUEB firmware owns the MFG buck, MTCMOS and BG3D clock
+			 * (stock has no clocks here); panthor only needs a core rate.
 			 */
-			clocks = <&mfg_ref_ck>, <&mfgcfg 0>, <&mfg_ref_ck>;
-			clock-names = "core", "coregroup", "stacks";
+			clocks = <&mfg_ref_ck>;
+			clock-names = "core";
 			status = "okay";
 		};
 
@@ -618,7 +617,7 @@
 		 * of each group are kept. The first 8 groups match the mt6895 table.
 		 */
 		gpueb: gpueb@13c00000 {
-			compatible = "mediatek,gpueb";
+			compatible = "mediatek,mt6897-gpueb", "mediatek,gpueb";
 			gpueb-support = <1>;
 			gpueb-logger-support = <0>;
 
