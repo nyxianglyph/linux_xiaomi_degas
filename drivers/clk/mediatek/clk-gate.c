@@ -179,6 +179,17 @@ const struct clk_ops mtk_clk_gate_ops_setclr = {
 };
 EXPORT_SYMBOL_GPL(mtk_clk_gate_ops_setclr);
 
+/*
+ * Set/clr gate without .is_enabled: the clk core reports the software enable
+ * count instead of reading the status register. For gates in blocks whose
+ * power domain may be off while no consumer holds the clock.
+ */
+const struct clk_ops mtk_clk_gate_ops_setclr_nosta = {
+	.enable		= mtk_cg_enable,
+	.disable	= mtk_cg_disable,
+};
+EXPORT_SYMBOL_GPL(mtk_clk_gate_ops_setclr_nosta);
+
 const struct clk_ops mtk_clk_gate_ops_setclr_inv = {
 	.is_enabled	= mtk_cg_bit_is_set,
 	.enable		= mtk_cg_enable_inv,

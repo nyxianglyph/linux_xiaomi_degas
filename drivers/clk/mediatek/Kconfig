@@ -1199,6 +1199,14 @@ config COMMON_CLK_MT8516_AUDSYS
 
 endmenu
 
+config COMMON_CLK_MT6897_MMSYS
+	tristate "Clock driver for MediaTek MT6897 display and mminfra"
+	depends on COMMON_CLK_MT6897
+	default COMMON_CLK_MT6897
+	help
+	  This driver supports the MediaTek MT6897 dispsys0/1, ovlsys0/1 and
+	  mminfra_config clock gates used by the display pipe.
+
 config COMMON_CLK_MT6897_MFGCFG
 	tristate "Clock driver for MediaTek MT6897 mfgcfg"
 	depends on COMMON_CLK_MEDIATEK
