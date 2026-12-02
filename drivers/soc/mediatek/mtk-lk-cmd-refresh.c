@@ -27,7 +27,7 @@
 #define OVL_L0_CON		0x30
 #define OVL_CON_ALPHA_EN	BIT(8)
 
-#define REFRESH_PERIOD_MS	50
+#define REFRESH_PERIOD_MS	16	/* ~60 Hz; a frame still in flight is skipped */
 
 static const char * const mutex_names[] = {
 	"mutex-disp0", "mutex-disp1", "mutex-ovl0", "mutex-ovl1",
