@@ -41,6 +41,7 @@
 #include <drm/drm_gem_framebuffer_helper.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modes.h>
+#include <drm/drm_modeset_helper.h>
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
@@ -581,6 +582,19 @@ static void lk_shutdown(struct platform_device *pdev)
 	drm_atomic_helper_shutdown(platform_get_drvdata(pdev));
 }
 
+/* System sleep: turn the pipe off so the panel sleeps and DRAM drops. */
+static int lk_pm_suspend(struct device *dev)
+{
+	return drm_mode_config_helper_suspend(dev_get_drvdata(dev));
+}
+
+static int lk_pm_resume(struct device *dev)
+{
+	return drm_mode_config_helper_resume(dev_get_drvdata(dev));
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(lk_pm_ops, lk_pm_suspend, lk_pm_resume);
+
 static const struct of_device_id lk_of_match[] = {
 	{ .compatible = "mediatek,mt6897-lk-display" },
 	{ }
@@ -591,6 +605,7 @@ static struct platform_driver lk_platform_driver = {
 	.driver = {
 		.name = "mtk-lk-display",
 		.of_match_table = lk_of_match,
+		.pm = pm_sleep_ptr(&lk_pm_ops),
 	},
 	.probe = lk_probe,
 	.remove = lk_remove,
