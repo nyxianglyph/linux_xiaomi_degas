@@ -17,3 +17,6 @@ obj-$(CONFIG_MTK_TINYSYS_SCP_SUPPORT) += scp/
 obj-$(CONFIG_MTK_SENSORHUB) += sensor/2.0/
 obj-$(CONFIG_INTERCONNECT_MTK_EXTENSION) += mtk-interconnect/
 obj-$(CONFIG_MTK_CAM_CAL) += cam_cal/
+obj-$(CONFIG_MTK_CCCI_UTIL) += ccci_util/
+obj-$(CONFIG_MTK_ECCCI_DRIVER) += eccci/
+obj-$(CONFIG_MTK_NET_CCMNI) += ccmni/
