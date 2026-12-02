@@ -23,6 +23,7 @@
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/mfd/mt6375.h>
 #include <dt-bindings/phy/phy.h>
+#include <dt-bindings/pinctrl/mt6897-pinfunc.h>
 #include <dt-bindings/usb/pd.h>
 
 / {
@@ -386,5 +387,43 @@
 	fuel-gauge@55 {
 		compatible = "ti,bq28z610";
 		reg = <0x55>;
+	};
+};
+
+&pio {
+	spi2_pins: spi2-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO11__FUNC_SPI2_CLK>,
+				 <PINMUX_GPIO12__FUNC_SPI2_CSB>,
+				 <PINMUX_GPIO13__FUNC_SPI2_MI>,
+				 <PINMUX_GPIO14__FUNC_SPI2_MO>;
+			bias-disable;
+		};
+	};
+};
+
+/* FocalTech FT3683 touchscreen; iovdd is the MT6368 VTP rail */
+&spi2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi2_pins>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "focaltech,ft3683";
+		reg = <0>;
+		spi-max-frequency = <15000000>;
+		interrupts-extended = <&pio 9 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 60 GPIO_ACTIVE_LOW>;
+		avdd-gpios = <&pio 73 GPIO_ACTIVE_HIGH>;
+		iovdd-supply = <&mt6368_vtp>;
+		touchscreen-size-x = <1220>;
+		touchscreen-size-y = <2712>;
+		firmware-name = "focaltech_ts_fw_degas.bin";
+		focaltech,super-resolution-factors = <100>;
+		focaltech,fod-lx = <505>;
+		focaltech,fod-ly = <2339>;
+		focaltech,fod-x-size = <210>;
+		focaltech,fod-y-size = <210>;
+		wakeup-source;
 	};
 };

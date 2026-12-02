@@ -538,7 +538,9 @@
 			compatible = "mediatek,mt6985-spi", "mediatek,mt6983-spi";
 			reg = <0x0 0x11012000 0x0 0x100>;
 			interrupts = <GIC_SPI 244 IRQ_TYPE_LEVEL_HIGH 0>;
-			clocks = <&clk26m>, <&clk26m>, <&clk26m>;
+			clocks = <&topckgen CLK_TOP_MAINPLL_D6_D2>,
+				 <&topckgen CLK_TOP_SPI2_SEL>,
+				 <&pericfg CLK_PERAOP_SPI2_BCLK>;
 			clock-names = "parent-clk", "sel-clk", "spi-clk";
 			mediatek,pad-select = <0x00>;
 			mediatek,tickdly = <0x03 0x00>;
