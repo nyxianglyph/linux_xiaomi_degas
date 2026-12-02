@@ -738,8 +738,8 @@
 			      <0x0 0x1022e000 0x0 0x1000>;
 			interrupts = <GIC_SPI 307 IRQ_TYPE_LEVEL_HIGH 0>,
 				     <GIC_SPI 852 IRQ_TYPE_LEVEL_HIGH 0>;
-			mediatek,dpmaif-ver = <3>;
-			mediatek,dpmaif-cap = <0x4>;
+			mediatek,dpmaif_ver = <3>;
+			mediatek,dpmaif_cap = <0x4>;
 			mediatek,plat-info = <6897>;
 			clocks = <&infracfg CLK_IFRAO_DPMAIF_MAIN>,
 				 <&infracfg CLK_IFRAO_CLDMA_BCLK>,
@@ -747,8 +747,8 @@
 			clock-names = "infra-dpmaif-clk",
 				      "infra-dpmaif-blk-clk",
 				      "infra-dpmaif-rg-mmw-clk";
-			net-spd-ver = <5>;
-			hw-reset-ver = <1>;
+			net_spd_ver = <5>;
+			hw_reset_ver = <1>;
 			dpmaif-infracfg = <&infracfg>;
 			status = "disabled";
 		};
@@ -757,8 +757,8 @@
 			compatible = "mediatek,ccci_ccif";
 			reg = <0x0 0x10209000 0x0 0x1000>,
 			      <0x0 0x1020a000 0x0 0x1000>;
-			mediatek,sram-size = <512>;
-			mediatek,ccif-hw-reset-ver = <1>;
+			mediatek,sram_size = <512>;
+			mediatek,ccif_hw_reset_ver = <1>;
 			mediatek,ccif-hw-reset-bit = <18>;
 			interrupts = <GIC_SPI 289 IRQ_TYPE_LEVEL_HIGH 0>,
 				     <GIC_SPI 290 IRQ_TYPE_LEVEL_HIGH 0>;
@@ -784,15 +784,21 @@
 			md1_ccb_gear_list = "1(2,20);2(2,10);3(0,0);4(2,30);11(2,2);12(2,62)";
 			md_dbm_addr = <0x0 0x8e01fe00>;
 			md_low_power_addr = <0x0 0x8e01fc00>;
-			mediatek,mdhif-type = <6>;
-			mediatek,ap-plat-info = <6897>;
-			mediatek,md-generation = <6299>;
-			mediatek,offset-epon-md1 = <0x64 0x6>;
-			mediatek,cldma-capability = <14>;
-			mediatek,power-flow-config = <2>;
-			mediatek,srclken-o1 = <0x1000>;
+			/*
+			 * Property names as the 5.10-based eccci port reads
+			 * them (the stock 6.1 DT spells them with dashes).
+			 */
+			mediatek,md_id = <0>;
+			mediatek,mdhif_type = <6>;	/* CCIF | DPMAIF */
+			mediatek,ap_plat_info = <6897>;
+			mediatek,md_generation = <6299>;
+			mediatek,offset_epon_md1 = <0x64 0x6>;
+			mediatek,cldma_capability = <14>;
+			mediatek,power_flow_config = <2>;	/* SRCLKEN_O1 */
+			mediatek,srclken_o1 = <0x1000>;
 			ccci-infracfg = <&infracfg>;
 			ccci-topckgen = <&topckgen>;
+			ccci_spmsleep = <&scpsys>;
 			status = "disabled";
 		};
 

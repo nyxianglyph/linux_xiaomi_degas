@@ -65,7 +65,7 @@
 #include "scpsys.h"
 #include "mtk-scpsys.h"
 
-#define MT6897_POWER_DOMAIN_NR	(MT6897_POWER_DOMAIN_OVL1_SHUTDOWN + 1)
+#define MT6897_POWER_DOMAIN_NR	(MT6897_POWER_DOMAIN_MD + 1)
 
 /*
  * The display domains are switched through the hardware voter (hwv) and
@@ -108,6 +108,22 @@
 			     0x00000001),					\
 	}
 
+/*
+ * Modem: values of the "md" entry in the stock mtk-scpsys-mt6897 table
+ * (ctl 0xE00, extb iso 0xFA0[1:0], caps 0x20188, four ifr-bus steps, all
+ * with ignore_clr_ack). LK leaves the modem MTCMOS on.
+ */
+#define MT6897_MD_BP_TABLE {						\
+		BUS_PROT_IGN(IFR_TYPE, 0x0024, 0x0028, 0x0020, 0x002C,	\
+			     0x00001000),					\
+		BUS_PROT_IGN(IFR_TYPE, 0x0004, 0x0008, 0x0000, 0x000C,	\
+			     0x00000800),					\
+		BUS_PROT_IGN(IFR_TYPE, 0x0124, 0x0128, 0x0120, 0x012C,	\
+			     0x00060000),					\
+		BUS_PROT_IGN(IFR_TYPE, 0x0104, 0x0108, 0x0100, 0x010C,	\
+			     0x00060000),					\
+	}
+
 static const struct scp_domain_data scp_domain_data_mt6897[] = {
 	[MT6897_POWER_DOMAIN_CONN] = {
 		.name = "conn",
@@ -128,6 +144,16 @@ static const struct scp_domain_data scp_domain_data_mt6897[] = {
 		MT6897_HWV_DOMAIN("ovl0_shutdown", 5, "ovl"),
 	[MT6897_POWER_DOMAIN_OVL1_SHUTDOWN] =
 		MT6897_HWV_DOMAIN("ovl1_shutdown", 6, "ovl1"),
+	[MT6897_POWER_DOMAIN_MD] = {
+		.name = "md",
+		.sta_mask = 0,
+		.ctl_offs = 0xE00,
+		.extb_iso_offs = 0xFA0,
+		.extb_iso_bits = 0x3,
+		.caps = MTK_SCPD_MD_OPS | MTK_SCPD_BYPASS_INIT_ON |
+			MTK_SCPD_IS_PWR_CON_ON,
+		.bp_table = MT6897_MD_BP_TABLE,
+	},
 };
 
 /* conn is a root domain; the display chain hangs off mm_infra. */

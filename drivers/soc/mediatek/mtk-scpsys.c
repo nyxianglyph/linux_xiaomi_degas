@@ -313,6 +313,13 @@ static int scpsys_md_domain_is_on(struct scp_domain *scpd)
 {
 	struct scp *scp = scpd->scp;
 
+	/*
+	 * MT6897: no bit in the status register, the modem MTCMOS reports
+	 * through the single ack bit of its own PWR_CON (0x4200000d when on).
+	 */
+	if (MTK_SCPD_CAPS(scpd, MTK_SCPD_IS_PWR_CON_ON))
+		return !!(readl(scp->base + scpd->data->ctl_offs) & BIT(30));
+
 	u32 status = readl(scp->base + scp->ctrl_reg.pwr_sta_offs) &
 						scpd->data->sta_mask;
 	/*
