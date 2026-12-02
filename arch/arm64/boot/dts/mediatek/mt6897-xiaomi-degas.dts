@@ -232,9 +232,17 @@
 };
 
 /*
- * Modem: only the mddriver core for now (device nodes, LK memory layout).
- * The CCIF and DPMAIF nodes stay disabled until the control path is up.
+ * Modem. The eccci modules are blacklisted for udev in the rootfs and are
+ * loaded by hand while the bring-up is in progress.
  */
+&ccifdriver {
+	status = "okay";
+};
+
+&dpmaif {
+	status = "okay";
+};
+
 &mddriver {
 	power-domains = <&scpsys MT6897_POWER_DOMAIN_MD>;
 	md_vmodem-supply = <&mt6363_vbuck2>;

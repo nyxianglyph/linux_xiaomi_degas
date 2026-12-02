@@ -774,6 +774,22 @@
 			status = "disabled";
 		};
 
+		/* CCIF/DPMAIF hardware reset (set 0xf50, clear 0xf54) */
+		infracfg_pd: infracfg@1020e000 {
+			compatible = "mediatek,infracfg";
+			reg = <0x0 0x1020e000 0x0 0x1000>;
+		};
+
+		md_ccif4: md-ccif4@1024d000 {
+			compatible = "mediatek,md_ccif4";
+			reg = <0x0 0x1024d000 0x0 0x1000>;
+		};
+
+		md_ccif5: md-ccif5@1025d000 {
+			compatible = "mediatek,md_ccif5";
+			reg = <0x0 0x1025d000 0x0 0x1000>;
+		};
+
 		mddriver: mddriver@d180000 {
 			compatible = "mediatek,mddriver";
 			reg = <0x0 0x0d180000 0x0 0x2000>;

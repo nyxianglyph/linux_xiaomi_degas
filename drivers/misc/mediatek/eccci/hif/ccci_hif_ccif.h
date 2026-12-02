@@ -132,6 +132,8 @@ struct md_ccif_ctrl {
 	unsigned long long isr_cnt[CCIF_CH_NUM];
 
 	unsigned int ccif_hw_reset_ver;
+
+	unsigned int ccif_hw_reset_bit;
 	void __iomem *infracfg_base;
 	spinlock_t mask_lock;
 };

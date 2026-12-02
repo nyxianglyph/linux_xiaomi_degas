@@ -2210,7 +2210,7 @@ void ccci_reset_ccif_hw(unsigned char md_id,
 			__func__, md_ctrl->ccif_hw_reset_ver);
 
 	if (md_ctrl->ccif_hw_reset_ver == 1) {
-		reset_bit = 26;
+		reset_bit = md_ctrl->ccif_hw_reset_bit;
 
 		/* set ccif0 reset bit */
 		ccci_write32(md_ctrl->infracfg_base, 0xF50, 1 << reset_bit);
@@ -2958,6 +2958,11 @@ static int ccif_hif_hw_init(struct device *dev, struct md_ccif_ctrl *md_ctrl)
 			&md_ctrl->ccif_hw_reset_ver);
 	if (ret < 0)
 		md_ctrl->ccif_hw_reset_ver = 0;
+
+	/* 26 on MT6895; MT6897 says 18 in its DT */
+	if (of_property_read_u32(dev->of_node, "mediatek,ccif-hw-reset-bit",
+				 &md_ctrl->ccif_hw_reset_bit))
+		md_ctrl->ccif_hw_reset_bit = 26;
 
 	if (md_ctrl->ccif_hw_reset_ver == 1) {
 		node = of_find_compatible_node(NULL, NULL, "mediatek,infracfg");
