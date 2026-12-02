@@ -600,16 +600,8 @@ unsigned int consys_emi_set_remapping_reg_mt6897_gen(
 	 * opcode 70, and AP writes to it read back as 0.
 	 */
 	{
-		static bool atf_init_done;
 		struct arm_smccc_res res;
 
-		/* opcode 0: platform config (0 unless set via debugfs), clock type */
-		if (!atf_init_done) {
-			arm_smccc_smc(0xc2000534, 0, 0, consys_co_clock_type_mt6897(),
-				      0, 0, 0, 0, &res);
-			pr_info("consys TF-A init: ret=%ld\n", (long)res.a0);
-			atf_init_done = !res.a0;
-		}
 		arm_smccc_smc(0xc2000534, 70, 0, 0, 0, 0, 0, 0, &res);
 		pr_info("consys remap via TF-A: ret=%ld\n", (long)res.a0);
 	}

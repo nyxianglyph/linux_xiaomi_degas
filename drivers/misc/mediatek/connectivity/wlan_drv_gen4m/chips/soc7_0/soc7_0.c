@@ -1398,22 +1398,11 @@ static int wf_pwr_on_consys_mcu(void)
 	 * Data: 32'h810F0000
 	 * Action: write
 	 *
-	 * 2026-09-20: the vendor MT6897 soc7_0_McuInit does **not** use 0x810F0000.
-	 *   wlan_drv_gen4m_6897.ko @0x1cc4b4 / @0x1cc57c:
-	 *       kalDevRegWrite(0x830C0120, 0x81050000 | 0xa0000);
-	 *       kalDevRegWrite(0x830C0120, 0x81050000);
-	 *   0x810F0000 is the DEBUG_CTRL_AO base from soc5_0.h (carried over by mechanical cloning).
-	 *   Write the vendor value first and print the readback for analysis.
+	 * The stock MT6897 soc7_0_McuInit writes 0x81050000 | 0xa0000, which
+	 * is this same 0x810F0000, and only switches the window to 0x81050000
+	 * after the debug_ctrl_ao writes (see below).
 	 */
-	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, 0x810A0000);
-	wf_ioremap_read(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, &value);
-	pr_notice("XAGA-AP2WF: 0x18400120 <- 0x810A0000 readback=0x%08x\n", value);
-	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, 0x81050000);
-	wf_ioremap_read(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, &value);
-	pr_notice("XAGA-AP2WF: 0x18400120 <- 0x81050000 readback=0x%08x\n", value);
-	/* 0x830C0120 is the chip-view address of WF_MCU_BUS_CR (= AP view 0x18400120);
-	 * no ioremap, so as not to touch an unmapped range.
-	 */
+	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, 0x810F0000);
 
 	/* Enable debug clock (debug ctrl ao)
 	 * Address: 0x1850_0000[3]
@@ -1470,6 +1459,7 @@ static int wf_pwr_on_consys_mcu(void)
 	 * Without this step: WF power-on/reset/slpprot all pass and the LK-loaded firmware is in EMI,
 	 * but the WF CPU does not start (0x18060B10 stays 0, ROMCODE_INDEX=0).
 	 */
+	wf_ioremap_write(WF_MCU_BUS_CR_AP2WF_REMAP_1_ADDR, 0x81050000);
 	wf_ioremap_read(SOC7_REMAP0_BASE + 0xF4, &value);
 	value &= 0xFFFFFF00;
 	value |= 0x00000080;

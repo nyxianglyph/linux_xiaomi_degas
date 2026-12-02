@@ -1552,7 +1552,32 @@ uint32_t wlanConfigWifiFuncStatus(IN struct ADAPTER
 	return u4Status;
 }
 
+static uint32_t wlanSendWifiStart(IN struct ADAPTER *prAdapter,
+			    IN uint8_t ucCmdId,
+			    IN u_int8_t fgEnable, IN uint32_t u4StartAddress,
+			    IN uint8_t ucPDA);
+
 uint32_t wlanConfigWifiFunc(IN struct ADAPTER *prAdapter,
+			    IN u_int8_t fgEnable, IN uint32_t u4StartAddress,
+			    IN uint8_t ucPDA)
+{
+	return wlanSendWifiStart(prAdapter, INIT_CMD_ID_WIFI_START, fgEnable,
+				 u4StartAddress, ucPDA);
+}
+
+/*
+ * MT6897: LK loads the whole connsys_wifi image (ROM patch and RAM code)
+ * into the EMI, so nothing is downloaded from the host. The stock driver
+ * (wlanFwImageDownload) only sends this start command, with address 0.
+ */
+static uint32_t wlanFwImageStart(IN struct ADAPTER *prAdapter)
+{
+	return wlanSendWifiStart(prAdapter, INIT_CMD_ID_FW_IMAGE_START, FALSE,
+				 0, PDA_N9);
+}
+
+static uint32_t wlanSendWifiStart(IN struct ADAPTER *prAdapter,
+			    IN uint8_t ucCmdId,
 			    IN u_int8_t fgEnable, IN uint32_t u4StartAddress,
 			    IN uint8_t ucPDA)
 {
@@ -1600,7 +1625,7 @@ uint32_t wlanConfigWifiFunc(IN struct ADAPTER *prAdapter,
 	NIC_FILL_CMD_TX_HDR(prAdapter,
 		prCmdInfo->pucInfoBuffer,
 		prCmdInfo->u2InfoBufLen,
-		INIT_CMD_ID_WIFI_START,
+		ucCmdId,
 		INIT_CMD_PACKET_TYPE_ID,
 		&ucCmdSeqNum,
 		FALSE,
@@ -2374,6 +2399,11 @@ uint32_t wlanDownloadFW(IN struct ADAPTER *prAdapter)
 	}
 #endif
 
+#if IS_ENABLED(CONFIG_MTK_COMBO_WIFI_6897)
+	if (1) {
+		rStatus = wlanFwImageStart(prAdapter);
+	} else
+#endif
 	if (prFwDlOps->downloadFirmware) {
 		pr_info("XAGA-FWDL: calling downloadFirmware N9\n");
 		rStatus = prFwDlOps->downloadFirmware(prAdapter,

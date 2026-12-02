@@ -22,6 +22,41 @@
 #include "mt6897.h"
 #include "mt6897_pos.h"
 #include "mt6897_pos_gen.h"
+#include <linux/arm-smccc.h>
+#include <linux/moduleparam.h>
+
+/*
+ * Stock degas uses "mediatek,mt6897-consys-atf": the power-on steps run in
+ * TF-A behind SiP 0xc2000534 (x1 = opcode, x2/x3 = the step's arguments).
+ * Several CRs they touch are secure, so the direct sequences below cannot
+ * bring the WM MCU up. atf=0 keeps the direct path for comparison.
+ */
+static bool mt6897_atf = true;
+module_param_named(atf, mt6897_atf, bool, 0644);
+
+/* stock: right after the co-clock query, before the PMIC rails go up */
+void consys_atf_init_mt6897(void)
+{
+	struct arm_smccc_res res;
+
+	if (!mt6897_atf)
+		return;
+	arm_smccc_smc(0xc2000534, 0, 0, consys_co_clock_type_mt6897(),
+		      0, 0, 0, 0, &res);
+	pr_info("consys TF-A init: ret=%ld\n", (long)res.a0);
+}
+
+static long mt6897_atf_call(unsigned long op, unsigned long a, unsigned long b)
+{
+	struct arm_smccc_res res;
+
+	arm_smccc_smc(0xc2000534, op, a, b, 0, 0, 0, 0, &res);
+	pr_info("consys TF-A op %lu (0x%lx, 0x%lx): ret=%ld\n", op, a, b, (long)res.a0);
+	return (long)res.a0;
+}
+
+static unsigned int mt6897_atf_next_status;
+
 
 /*******************************************************************************
 *                                 M A C R O S
@@ -89,11 +124,19 @@ int consys_conninfra_on_power_ctrl_mt6897(unsigned int enable)
 
 int consys_conninfra_wakeup_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(18, 0, 0);
+	}
+
 	return consys_conninfra_wakeup_mt6897_gen();
 }
 
 int consys_conninfra_sleep_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(19, 0, 0);
+	}
+
 	return consys_conninfra_sleep_mt6897_gen();
 }
 
@@ -169,11 +212,19 @@ void consys_set_if_pinmux_mt6897(unsigned int enable)
 
 int consys_polling_chipid_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(10, 0, 0);
+	}
+
 	return consys_polling_chipid_mt6897_gen(NULL);
 }
 
 int connsys_d_die_cfg_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(11, 0, 0);
+	}
+
 	unsigned int d_die_efuse = 0;
 
 	/* Reset conninfra sysram */
@@ -216,6 +267,11 @@ static int connsys_adie_clock_buffer_setting(unsigned int curr_status, unsigned 
 
 int connsys_spi_master_cfg_mt6897(unsigned int next_status)
 {
+	if (mt6897_atf) {
+		mt6897_atf_next_status = next_status;
+		return mt6897_atf_call(12, 0, next_status);
+	}
+
 	connsys_wt_slp_top_ctrl_adie6637_mt6897_gen();
 	return 0;
 }
@@ -238,6 +294,10 @@ int consys_get_sleep_mode_mt6897(void)
 
 int connsys_a_die_cfg_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(13, 0, mt6897_atf_next_status);
+	}
+
 #ifdef CONFIG_FPGA_EARLY_PORTING
 	pr_info("[%s] not support on FPGA", __func__);
 #else /* CONFIG_FPGA_EARLY_PORTING */
@@ -317,11 +377,20 @@ int connsys_a_die_cfg_mt6897(void)
 
 void connsys_afe_sw_patch_mt6897(void)
 {
+	if (mt6897_atf) {
+		mt6897_atf_call(14, 0, 0);
+		return;
+	}
+
 	connsys_afe_sw_patch_mt6897_gen();
 }
 
 int connsys_afe_wbg_cal_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(15, 0, 0);
+	}
+
 	static int first_cal = 1;
 
 	/* DAC cal should be executed only once. */
@@ -334,11 +403,19 @@ int connsys_afe_wbg_cal_mt6897(void)
 
 int connsys_subsys_pll_initial_mt6897(void)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(16, 0, 0);
+	}
+
 	return connsys_subsys_pll_initial_xtal_26000k_mt6897_gen();
 }
 
 int connsys_low_power_setting_mt6897(unsigned int curr_status, unsigned int next_status)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(17, curr_status, next_status);
+	}
+
 	connsys_adie_clock_buffer_setting(curr_status, next_status);
 
 	if (curr_status == 0) {
@@ -722,6 +799,10 @@ int consys_spi_clock_switch_mt6897(enum connsys_spi_speed_type type)
 
 int consys_subsys_status_update_mt6897(bool on, int radio)
 {
+	if (mt6897_atf) {
+		return mt6897_atf_call(24, on, radio);
+	}
+
 	if (radio < CONNDRV_TYPE_BT || radio > CONNDRV_TYPE_WIFI) {
 		pr_notice("[%s] wrong parameter: %d\n", __func__, radio);
 		return -1;

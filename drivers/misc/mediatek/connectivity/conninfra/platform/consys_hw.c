@@ -84,6 +84,9 @@ static void _consys_hw_conninfra_print_wakeup_record(void);
 */
 
 extern const struct of_device_id apconninfra_of_ids[];
+#if IS_ENABLED(CONFIG_MTK_COMBO_CHIP_CONSYS_6897)
+extern void consys_atf_init_mt6897(void);
+#endif
 
 static struct platform_driver mtk_conninfra_dev_drv = {
 	.probe = mtk_conninfra_probe,
@@ -321,6 +324,9 @@ int consys_hw_pwr_on(unsigned int curr_status, unsigned int on_radio)
 		 * Set PMIC to turn on the power that AFE WBG circuit in D-die,
 		 * OSC or crystal component, and A-die need.
 		 */
+#if IS_ENABLED(CONFIG_MTK_COMBO_CHIP_CONSYS_6897)
+		consys_atf_init_mt6897();
+#endif
 		ret = pmic_mng_common_power_ctrl(1);
 		if (consys_hw_ops->consys_plt_clock_buffer_ctrl)
 			consys_hw_ops->consys_plt_clock_buffer_ctrl(1);
