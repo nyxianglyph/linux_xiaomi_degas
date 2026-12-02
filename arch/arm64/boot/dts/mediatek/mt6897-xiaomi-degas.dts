@@ -569,6 +569,22 @@
 };
 
 &pio {
+	i2c0_pins: i2c0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO137__FUNC_SCL0>,
+				 <PINMUX_GPIO138__FUNC_SDA0>;
+			bias-disable;
+		};
+	};
+
+	i2c3_pins: i2c3-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO143__FUNC_SCL3>,
+				 <PINMUX_GPIO144__FUNC_SDA3>;
+			bias-disable;
+		};
+	};
+
 	spi2_pins: spi2-pins {
 		pins-bus {
 			pinmux = <PINMUX_GPIO11__FUNC_SPI2_CLK>,
@@ -577,6 +593,40 @@
 				 <PINMUX_GPIO14__FUNC_SPI2_MO>;
 			bias-disable;
 		};
+	};
+};
+
+/* Haptics: an AW86927 at 0x5a or a SiH6887 at 0x6b, depending on the unit */
+&i2c0 {
+	clocks = <&imp_iic_wrap_s CLK_IMPS_AP_CLOCK_I2C0>,
+		 <&pericfg CLK_PERAOP_DMA_BCLK>;
+	clock-names = "main", "dma";
+	clock-div = <1>;
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c0_pins>;
+	status = "okay";
+
+	haptics@5a {
+		compatible = "awinic,aw86927";
+		reg = <0x5a>;
+		interrupts-extended = <&pio 21 IRQ_TYPE_EDGE_FALLING>;
+		reset-gpios = <&pio 22 GPIO_ACTIVE_LOW>;
+	};
+};
+
+/* NFC controller (NXP, NCI over I2C) */
+&i2c3 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c3_pins>;
+	status = "okay";
+
+	nfc@28 {
+		compatible = "nxp,nxp-nci-i2c";
+		reg = <0x28>;
+		interrupts-extended = <&pio 37 IRQ_TYPE_LEVEL_HIGH>;
+		enable-gpios = <&pio 38 GPIO_ACTIVE_HIGH>;
 	};
 };
 
