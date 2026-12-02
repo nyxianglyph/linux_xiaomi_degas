@@ -25,6 +25,7 @@
 #include <dt-bindings/phy/phy.h>
 #include <dt-bindings/pinctrl/mt6897-pinfunc.h>
 #include <dt-bindings/usb/pd.h>
+#include <dt-bindings/power/mediatek,mt6897-power.h>
 
 / {
 	model = "Xiaomi 14T";
@@ -121,8 +122,94 @@
 				regulator-min-microvolt = <1800000>;
 				regulator-max-microvolt = <1800000>;
 			};
+
+			/* connsys rails, ranges from the stock DT */
+			mt6368_vcn33_1: VCN33_1 {
+				regulator-compatible = "VCN33_1";
+				regulator-name = "mt6368_vcn33_1";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <3500000>;
+				regulator-enable-ramp-delay = <680>;
+				regulator-allowed-modes = <0 2>;
+			};
+
+			mt6368_vcn33_2: VCN33_2 {
+				regulator-compatible = "VCN33_2";
+				regulator-name = "mt6368_vcn33_2";
+				regulator-min-microvolt = <1200000>;
+				regulator-max-microvolt = <3500000>;
+				regulator-enable-ramp-delay = <680>;
+				regulator-allowed-modes = <0 2>;
+			};
+
+			mt6368_vant18: VANT18 {
+				regulator-compatible = "VANT18";
+				regulator-name = "mt6368_vant18";
+				regulator-min-microvolt = <600000>;
+				regulator-max-microvolt = <2100000>;
+				regulator-enable-ramp-delay = <680>;
+				regulator-allowed-modes = <0 2>;
+			};
+		};
+
+		mt6368-consys {
+			compatible = "mediatek,mt6368-consys";
 		};
 	};
+};
+
+&mt6363 {
+	regulators {
+		compatible = "mediatek,mt6363-regulator-mt6895";
+
+		mt6363_vcn13: VCN13 {
+			regulator-compatible = "VCN13";
+			regulator-name = "mt6363_vcn13";
+			regulator-min-microvolt = <900000>;
+			regulator-max-microvolt = <1810000>;
+			regulator-enable-ramp-delay = <180>;
+			regulator-allowed-modes = <0 2>;
+		};
+
+		mt6363_vrfio18: VRFIO18 {
+			regulator-compatible = "VRFIO18";
+			regulator-name = "mt6363_vrfio18";
+			regulator-min-microvolt = <600000>;
+			regulator-max-microvolt = <2100000>;
+			regulator-enable-ramp-delay = <180>;
+			regulator-allowed-modes = <0 2>;
+		};
+	};
+
+	mt6363-consys {
+		compatible = "mediatek,mt6363-consys";
+	};
+};
+
+/*
+ * Wi-Fi (CONNAC2X2 SOC7_0, MT6637 A-die). LK loads connsys_wifi into the
+ * consys EMI and leaves the MPU set; the values below are the ones LK
+ * patches into the stock DT.
+ */
+&consys {
+	power-domains = <&scpsys MT6897_POWER_DOMAIN_CONN>;
+	emi-addr = <0x0 0x87e00000>;
+	mt6363_vcn13-supply = <&mt6363_vcn13>;
+	mt6363_vrfio18-supply = <&mt6363_vrfio18>;
+	mt6368_vcn33_1-supply = <&mt6368_vcn33_1>;
+	mt6368_vcn33_2-supply = <&mt6368_vcn33_2>;
+	mt6368_vant18-supply = <&mt6368_vant18>;
+	mediatek,co-clock-52m;
+	status = "okay";
+};
+
+&wifi {
+	memory-region = <&wifi_reserve>;
+	status = "okay";
+};
+
+&connfem {
+	status = "okay";
 };
 
 &ufsphy {

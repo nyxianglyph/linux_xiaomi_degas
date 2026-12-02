@@ -594,6 +594,26 @@ unsigned int consys_emi_set_remapping_reg_mt6897_gen(
 		return -1;
 	}
 
+	/*
+	 * The MCU EMI remap CR is secure on MT6897: the stock driver
+	 * (mediatek,mt6897-consys-atf) has TF-A program it, SiP 0xc2000534
+	 * opcode 70, and AP writes to it read back as 0.
+	 */
+	{
+		static bool atf_init_done;
+		struct arm_smccc_res res;
+
+		/* opcode 0: platform config (0 unless set via debugfs), clock type */
+		if (!atf_init_done) {
+			arm_smccc_smc(0xc2000534, 0, 0, consys_co_clock_type_mt6897(),
+				      0, 0, 0, 0, &res);
+			pr_info("consys TF-A init: ret=%ld\n", (long)res.a0);
+			atf_init_done = !res.a0;
+		}
+		arm_smccc_smc(0xc2000534, 70, 0, 0, 0, 0, 0, 0, &res);
+		pr_info("consys remap via TF-A: ret=%ld\n", (long)res.a0);
+	}
+
 	/* driver should set the following configuration (dual-write to BUS_CR & HOST_CSR) */
 	if (con_emi_base_addr) {
 		CONSYS_REG_WRITE_OFFSET_RANGE(CONN_BUS_CR_BASE +

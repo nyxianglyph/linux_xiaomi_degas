@@ -910,6 +910,12 @@ void mtk_wcn_wmt_wifi_exit(void)
 }
 EXPORT_SYMBOL(mtk_wcn_wmt_wifi_exit);
 
+#ifdef MODULE
+/* Loaded after conninfra: its weak init hooks never reach this module */
+module_init(WIFI_init);
+module_exit(WIFI_exit);
+#endif
+
 #else
 
 module_init(WIFI_init);

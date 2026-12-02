@@ -1200,14 +1200,6 @@ static void set_wf_monflg_on_mailbox_wf(void)
 
 static int wf_pwr_on_consys_mcu(void)
 {
-	/* XAGA-SKIPMCU (v42): the vendor soc7_0_McuInit has no callers
-	 *   (confirmed twice by disassembly), while our 1:1 port really gets called.
-	 *   Only this register sequence is skipped here; conninfra-side power-on is untouched.
-	 *   Reading: if driver-own succeeds with this, the sequence is the root cause.
-	 */
-	pr_notice("XAGA-SKIPMCU: skipping McuInit-equivalent register sequence (vendor never runs it)\n");
-	return 0;
-
 	int ret = 0;
 	int check;
 	uint32_t value = 0;

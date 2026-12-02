@@ -6211,6 +6211,12 @@ void mtk_wcn_wlan_gen4_exit(void)
 }
 EXPORT_SYMBOL(mtk_wcn_wlan_gen4_exit);
 
+#ifdef MODULE
+/* Loaded after conninfra: its weak init hooks never reach this module */
+module_init(initWlan);
+module_exit(exitWlan);
+#endif
+
 #elif ((MTK_WCN_HIF_SDIO == 0) && (CFG_BUILT_IN_DRIVER == 1))
 
 device_initcall(initWlan);

@@ -184,13 +184,20 @@ int consys_co_clock_type_mt6897(void)
 		else
 			clock_type = CONNSYS_CLOCK_SCHEMATIC_26M_EXTCXO;
 	} else {
-		if (!map)
+		struct device_node *np = of_find_compatible_node(NULL, NULL,
+						"mediatek,mt6897-consys");
+
+		/* No MT6685 (DCXO) driver on mainline: the board DT says it */
+		if (!map && np && of_property_read_bool(np, "mediatek,co-clock-52m"))
+			clock_type = CONNSYS_CLOCK_SCHEMATIC_52M_COTMS;
+		else if (!map)
 			pr_notice("%s, failed to get regmap.\n", __func__);
 		else {
 			regmap_read(map, DCXO_DIGCLK_ELR, &value);
 			if (value & 0x1)
 				clock_type = CONNSYS_CLOCK_SCHEMATIC_52M_COTMS;
 		}
+		of_node_put(np);
 	}
 	pr_info("[%s] conf->tcxo_gpio=%d conn_hw_env.tcxo_support=%d, %s",
 		__func__, conf->tcxo_gpio, conn_hw_env.tcxo_support, clock_name[clock_type]);

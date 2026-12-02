@@ -60,13 +60,13 @@
 			compatible = "mediatek,scp_emi_reserved";
 		};
 
-		mblock-45-shared-dma-pool_wifi-reserve-memory_dma {
+		wifi_reserve: mblock-45-shared-dma-pool_wifi-reserve-memory_dma {
 			reg = <0x00 0x88b00000 0x00 0x1400000>;
 			no-map;
 			compatible = "shared-dma-pool";
 		};
 
-		mblock-44-consys_emi_reserved {
+		consys_reserved: mblock-44-consys_emi_reserved {
 			reg = <0x00 0x87e00000 0x00 0xd00000>;
 			no-map;
 			compatible = "mediatek,consys_emi_reserved";
