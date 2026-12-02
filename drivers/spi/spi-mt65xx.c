@@ -503,40 +503,6 @@ static int mtk_spi_unprepare_message(struct spi_controller *host,
 	return 0;
 }
 
-/*
- * CS control back to mainline behavior (2026-09-12).
- *
- * This used to be rewritten to manipulate SPI_CMD_CS_POL(bit7) -- for active-low devices, setting the polarity bit to 1 in the "deassert CS"
- * branch leaves the CS pin low between transactions, i.e. permanently selected;
- * the Novatek protocol uses the CS rising edge to delimit frames; if CS is not released the slave returns no data,
- * which matches the measured symptom "write real data, read back all 0" exactly. The change also brought no observable gain
- * (internal loopback does not go through the pad, so no difference is visible), so it is reverted and the standard polarity setup
- * in hw_init via spi->mode / SPI_CS_HIGH is used.
- */
-static void mtk_nvt_manual_cs(struct spi_device *spi, bool asserted)
-{
-	void __iomem *g; u32 v;
-	if (!spi->dev.of_node || !of_device_is_compatible(spi->dev.of_node, "novatek,NVT-ts-spi"))
-		return;
-	g = ioremap(0x10005000, 0x1000);
-	if (!g) return;
-	/* GPIO12 mode nibble is bits 0..3 in MODE register 0x320. */
-	v = readl(g + 0x320);
-	v &= ~0xf;
-	if (asserted) {
-		/* vendor nt36532_spi_cs_low: GPIO output low */
-		writel(v, g + 0x320);
-		v = readl(g + 0x100);
-		v &= ~(1 << 12);
-		writel(v, g + 0x100);
-	} else {
-		/* vendor nt36532_spi_cs_high: return GPIO12 to SPI mode 1 */
-		v |= 1;
-		writel(v, g + 0x320);
-	}
-	iounmap(g);
-}
-
 static void mtk_spi_set_cs(struct spi_device *spi, bool enable)
 {
 	u32 reg_val;
