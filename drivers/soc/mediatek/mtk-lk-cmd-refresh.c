@@ -27,7 +27,10 @@
 #define OVL_L0_CON		0x30
 #define OVL_CON_ALPHA_EN	BIT(8)
 
-#define REFRESH_PERIOD_MS	16	/* ~60 Hz; a frame still in flight is skipped */
+/* A frame still in flight is skipped. 16 ms hung degas hard on boot. */
+static unsigned int period_ms = 50;
+module_param(period_ms, uint, 0644);
+MODULE_PARM_DESC(period_ms, "refresh period in ms (min 8)");
 
 static const char * const mutex_names[] = {
 	"mutex-disp0", "mutex-disp1", "mutex-ovl0", "mutex-ovl1",
@@ -55,7 +58,7 @@ static void lk_refresh_work(struct work_struct *work)
 		writel(1, lr->dsi + DSI_START);
 	}
 
-	schedule_delayed_work(&lr->work, msecs_to_jiffies(REFRESH_PERIOD_MS));
+	schedule_delayed_work(&lr->work, msecs_to_jiffies(max(READ_ONCE(period_ms), 8U)));
 }
 
 static int lk_refresh_probe(struct platform_device *pdev)
@@ -90,7 +93,7 @@ static int lk_refresh_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, lr);
 	schedule_delayed_work(&lr->work, 0);
 	dev_info(&pdev->dev, "refreshing the bootloader display every %d ms\n",
-		 REFRESH_PERIOD_MS);
+		 period_ms);
 
 	return 0;
 }
