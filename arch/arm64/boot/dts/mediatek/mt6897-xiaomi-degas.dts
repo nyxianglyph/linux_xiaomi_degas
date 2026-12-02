@@ -70,6 +70,12 @@
 		      <0x0 0x14602000 0x0 0x1000>;
 		reg-names = "dsi", "mutex-disp0", "mutex-disp1", "mutex-ovl0",
 			    "mutex-ovl1", "ovl0", "ovl1";
+		/* top level clocks of the pipe; LK leaves them running */
+		clocks = <&topckgen CLK_TOP_MMINFRA_SEL>,
+			 <&topckgen CLK_TOP_DISP0_SEL>,
+			 <&topckgen CLK_TOP_DISP1_SEL>,
+			 <&topckgen CLK_TOP_OVL0_SEL>,
+			 <&topckgen CLK_TOP_OVL1_SEL>;
 	};
 
 	/* USB 3.3V rail: LK powers it for fastboot and leaves it on. */

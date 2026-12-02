@@ -18,6 +18,7 @@
  */
 
 #include <linux/backlight.h>
+#include <linux/clk.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/io.h>
@@ -453,6 +454,7 @@ static int lk_probe(struct platform_device *pdev)
 	struct lk_disp *lk;
 	struct drm_device *drm;
 	u32 width, height, wmm = 0, hmm = 0, a0, a1;
+	struct clk_bulk_data *clks;
 	int i, ret;
 
 	if (of_property_read_u32(np, "width", &width) ||
@@ -465,6 +467,16 @@ static int lk_probe(struct platform_device *pdev)
 	if (IS_ERR(lk))
 		return PTR_ERR(lk);
 	drm = &lk->drm;
+
+	/*
+	 * LK leaves the pipe clocked but nobody owns its top level clocks, so
+	 * any consumer that walks the tree may gate them: starting the modem
+	 * turned mminfra_sel off and with it every register of the pipe. Hold
+	 * whatever the board lists for as long as the pipe is in use.
+	 */
+	ret = devm_clk_bulk_get_all_enabled(dev, &clks);
+	if (ret < 0)
+		return dev_err_probe(dev, ret, "clocks\n");
 
 	lk->dsi = devm_platform_ioremap_resource_byname(pdev, "dsi");
 	if (IS_ERR(lk->dsi))
