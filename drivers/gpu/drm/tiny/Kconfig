@@ -24,6 +24,20 @@ config DRM_ARCPGU
 
 	  If M is selected the module will be called arcpgu.
 
+config DRM_MTK_LK_DISPLAY
+	tristate "MediaTek bootloader-initialised DSI command mode display"
+	depends on DRM && OF && (ARCH_MEDIATEK || COMPILE_TEST)
+	select DRM_CLIENT_SELECTION
+	select DRM_GEM_DMA_HELPER
+	select DRM_KMS_HELPER
+	help
+	  KMS on a MediaTek display pipe that the bootloader left driving a
+	  DSI command mode panel. Page flips swap the overlay address and
+	  send one frame; nothing else in the pipe is reprogrammed. Meant as
+	  a stopgap until the full MediaTek DRM driver supports the SoC.
+
+	  If M is selected the module will be called mtk-lk-display.
+
 config DRM_BOCHS
 	tristate "DRM Support for bochs dispi vga interface (qemu stdvga)"
 	depends on DRM && PCI && MMU
