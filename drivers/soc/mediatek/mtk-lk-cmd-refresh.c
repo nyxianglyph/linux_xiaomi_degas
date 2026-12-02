@@ -27,8 +27,8 @@
 #define OVL_L0_CON		0x30
 #define OVL_CON_ALPHA_EN	BIT(8)
 
-/* A frame still in flight is skipped. 16 ms hung degas hard on boot. */
-static unsigned int period_ms = 50;
+/* A frame still in flight is skipped. 16 ms froze degas hard during boot; 33 ms is stable. */
+static unsigned int period_ms = 33;
 module_param(period_ms, uint, 0644);
 MODULE_PARM_DESC(period_ms, "refresh period in ms (min 8)");
 
