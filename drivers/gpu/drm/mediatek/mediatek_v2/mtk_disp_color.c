@@ -3671,6 +3671,17 @@ static const struct mtk_disp_color_data mt6895_color_driver_data = {
 	.need_bypass_shadow = true,
 };
 
+static const struct mtk_disp_color_data mt6897_color_driver_data = {
+	.color_offset = DISP_COLOR_START_MT6873,
+	.support_color21 = true,
+	.support_color30 = true,
+	.reg_table = {0x14008000, 0x14004000, 0x14002000, 0x1400E000,
+			0x14009000, 0x14005000, 0x14018000, 0x14003000},
+	.color_window = 0x40185E57,
+	.support_shadow = false,
+	.need_bypass_shadow = true,
+};
+
 static const struct mtk_disp_color_data mt6879_color_driver_data = {
 	.color_offset = DISP_COLOR_START_MT6873,
 	.support_color21 = true,
@@ -3712,6 +3723,8 @@ static const struct of_device_id mtk_disp_color_driver_dt_match[] = {
 	 .data = &mt6983_color_driver_data},
 	{.compatible = "mediatek,mt6895-disp-color",
 	 .data = &mt6895_color_driver_data},
+	{.compatible = "mediatek,mt6897-disp-color",
+	 .data = &mt6897_color_driver_data},
 	{.compatible = "mediatek,mt6879-disp-color",
 	 .data = &mt6879_color_driver_data},
 	{.compatible = "mediatek,mt6855-disp-color",

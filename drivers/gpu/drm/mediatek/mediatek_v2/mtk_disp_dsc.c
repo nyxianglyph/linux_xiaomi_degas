@@ -940,6 +940,13 @@ static const struct mtk_disp_dsc_data mt6895_dsc_driver_data = {
 	.dsi_buffer = true,
 };
 
+static const struct mtk_disp_dsc_data mt6897_dsc_driver_data = {
+	.support_shadow     = false,
+	.need_bypass_shadow = false,
+	.need_obuf_sw = true,
+	.dsi_buffer = true,
+};
+
 static const struct mtk_disp_dsc_data mt6873_dsc_driver_data = {
 	.support_shadow     = false,
 	.need_bypass_shadow = true,
@@ -971,6 +978,8 @@ static const struct of_device_id mtk_disp_dsc_driver_dt_match[] = {
 	  .data = &mt6983_dsc_driver_data},
 	{ .compatible = "mediatek,mt6895-disp-dsc",
 	  .data = &mt6895_dsc_driver_data},
+	{ .compatible = "mediatek,mt6897-disp-dsc",
+	  .data = &mt6897_dsc_driver_data},
 	{ .compatible = "mediatek,mt6873-disp-dsc",
 	  .data = &mt6873_dsc_driver_data},
 	{ .compatible = "mediatek,mt6853-disp-dsc",

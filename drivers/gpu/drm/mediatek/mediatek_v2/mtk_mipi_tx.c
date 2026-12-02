@@ -271,6 +271,10 @@
 #define MIPITX_D2P_RTCODE0 (0x0100UL)
 #define MIPITX_D2N_RTCODE0 (0x0114UL)
 #define MIPITX_D2P_RT_DEM_CODE (0x01C8UL)
+#define MIPITX_D2P_RTCODE0_MT6886 (0x0100UL)
+#define MIPITX_D2N_RTCODE0_MT6886 (0x0108UL)
+#define MIPITX_D2P_RT_DEM_CODE_MT6886 (0x01C4UL)
+#define MIPITX_D2N_RT_DEM_CODE_MT6886 (0x01C8UL)
 #define MIPITX_D2N_RT_DEM_CODE (0x01CCUL)
 
 #define MIPITX_D2_CKMODE_EN (0x0128UL)
@@ -1381,6 +1385,139 @@ static int mtk_mipi_tx_pll_prepare_mt6885(struct clk_hw *hw)
 
 	DDPINFO("%s-\n", __func__);
 
+	return 0;
+}
+
+static unsigned int _dsi_get_pcw_mt6897(unsigned long data_rate,
+	unsigned int pcw_ratio)
+{
+	unsigned int pcw, tmp, pcw_floor, fbksel, div3 = 1;
+
+	if (data_rate < 125) {
+		DDPPR_ERR("invalid data rate %lu\n", data_rate);
+		return -EINVAL;
+	}
+
+	data_rate = data_rate >> 1;
+	fbksel = 1;
+
+	/**
+	 * PCW bit 24~30 = floor(pcw)
+	 * PCW bit 16~23 = (pcw - floor(pcw))*256
+	 * PCW bit 8~15 = (pcw*256 - floor(pcw)*256)*256
+	 * PCW bit 0~7 = (pcw*256*256 - floor(pcw)*256*256)*256
+	 * div3_en=0,so div3 always 1
+	 */
+	pcw = data_rate * pcw_ratio * div3 / fbksel / 26;
+	pcw_floor = data_rate * pcw_ratio  * div3 / fbksel % 26;
+	tmp = ((pcw & 0xFF) << 24) | (((256 * pcw_floor / 26) & 0xFF) << 16) |
+		(((256 * (256 * pcw_floor % 26) / 26) & 0xFF) << 8) |
+		((256 * (256 * (256 * pcw_floor % 26) % 26) / 26) & 0xFF);
+
+	return tmp;
+}
+
+static int mtk_mipi_tx_pll_prepare_mt6897(struct clk_hw *hw)
+{
+#ifndef CONFIG_FPGA_EARLY_PORTING
+	struct mtk_mipi_tx *mipi_tx = mtk_mipi_tx_from_clk_hw(hw);
+	unsigned int txdiv, txdiv0, tmp;
+	u32 rate;
+	unsigned int fbksel;
+
+	DDPDBG("%s+\n", __func__);
+
+	/* if mipitx is on, skip it... */
+	if (mtk_is_mipi_tx_enable(hw)) {
+		DDPINFO("%s: mipitx already on\n", __func__);
+		return 0;
+	}
+
+	rate = (mipi_tx->data_rate_adpt) ? mipi_tx->data_rate_adpt :
+			mipi_tx->data_rate / 1000000;
+	dev_dbg(mipi_tx->dev, "prepare: %u MHz\n", rate);
+
+	if (rate >= 2000) {
+		txdiv = 1;
+		txdiv0 = 0;
+	} else if (rate >= 1000) {
+		txdiv = 2;
+		txdiv0 = 1;
+	} else if (rate >= 500) {
+		txdiv = 4;
+		txdiv0 = 2;
+	} else if (rate >= 250) {
+		txdiv = 8;
+		txdiv0 = 3;
+	} else if (rate >= 125) {
+		txdiv = 16;
+		txdiv0 = 4;
+	} else {
+		DDPPR_ERR("data rate is too low\n");
+		return -EINVAL;
+	}
+
+	if (rate < 2500)
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_VOLTAGE_SEL_MT6983,
+			FLD_RG_DSI_PRD_REF_SEL, 0x0);
+	else
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_VOLTAGE_SEL_MT6983,
+			FLD_RG_DSI_PRD_REF_SEL, 0x4);
+
+	/* value different from MT6983 */
+	if (rate < 2500)
+		writel(0xFFFF00F0, mipi_tx->regs + MIPITX_PRESERVED_MT6983);
+	else
+		writel(0xFFFF0030, mipi_tx->regs + MIPITX_PRESERVED_MT6983);
+
+	writel(0x00FF12E0, mipi_tx->regs + MIPITX_PLL_CON4);
+	/* BG_LPF_EN / BG_CORE_EN */
+	writel(0x3FFF0180, mipi_tx->regs + MIPITX_LANE_CON_MT6983);
+	usleep_range(500, 600);
+	writel(0x3FFF0080, mipi_tx->regs + MIPITX_LANE_CON_MT6983);
+
+#ifdef IF_ONE
+	/* Switch OFF each Lane */
+	mtk_mipi_tx_update_bits(mipi_tx, mipi_tx->driver_data->d0_sw_ctl_en, FLD_DSI_SW_CTL_EN,
+				1);
+	mtk_mipi_tx_update_bits(mipi_tx, mipi_tx->driver_data->d1_sw_ctl_en, FLD_DSI_SW_CTL_EN,
+				1);
+	mtk_mipi_tx_update_bits(mipi_tx, mipi_tx->driver_data->d2_sw_ctl_en, FLD_DSI_SW_CTL_EN,
+				1);
+	mtk_mipi_tx_update_bits(mipi_tx, mipi_tx->driver_data->d3_sw_ctl_en, FLD_DSI_SW_CTL_EN,
+				1);
+	mtk_mipi_tx_update_bits(mipi_tx, mipi_tx->driver_data->ck_sw_ctl_en, FLD_DSI_SW_CTL_EN,
+				1);
+#endif
+
+	/* step 1: SDM_RWR_ON / SDM_ISO_EN */
+	mtk_mipi_tx_update_bits(mipi_tx, MIPITX_PLL_PWR,
+				FLD_AD_DSI_PLL_SDM_PWR_ON, 1);
+	usleep_range(30, 100);
+	mtk_mipi_tx_update_bits(mipi_tx, MIPITX_PLL_PWR,
+				FLD_AD_DSI_PLL_SDM_ISO_EN, 0);
+
+	/* FBSEL always 0*/
+	fbksel = 1;
+	mtk_mipi_tx_update_bits(mipi_tx, MIPITX_PLL_CON1,
+			FLD_RG_DSI_PLL_FBSEL_MT6983, (fbksel - 1) << 13);
+
+	tmp = mipi_tx->driver_data->dsi_get_pcw(rate, txdiv);
+	writel(tmp, mipi_tx->regs + MIPITX_PLL_CON0);
+
+	mtk_mipi_tx_update_bits(mipi_tx, MIPITX_PLL_CON1,
+			      FLD_RG_DSI_PLL_POSDIV, txdiv0 << 8);
+	/* PLL_DIV3_EN always 0*/
+	mtk_mipi_tx_update_bits(mipi_tx, MIPITX_PLL_CON1,
+			      FLD_RG_DSI_PLL_DIV3_EN, 0 << 28);
+	mtk_mipi_tx_set_bits(mipi_tx, MIPITX_PLL_CON1,
+			       mipi_tx->driver_data->dsi_pll_en);
+
+	usleep_range(50, 100);
+
+	DDPDBG("%s-\n", __func__);
+
+#endif
 	return 0;
 }
 
@@ -2922,6 +3059,52 @@ void mtk_mipi_tx_pll_rate_switch_gce_mt6895(struct phy *phy,
 	DDPINFO("%s-\n", __func__);
 }
 
+static void mtk_mipi_tx_pll_rate_switch_gce_N4(struct phy *phy,
+		void *handle, unsigned long rate)
+{
+	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(phy);
+	unsigned int txdiv, tmp;
+	u32 reg_val;
+
+	DDPINFO("%s+ %lu\n", __func__, rate);
+
+	/* parameter rate should be MHz */
+	if (rate >= 2000)
+		txdiv = 1;
+	else if (rate >= 1000)
+		txdiv = 2;
+	else if (rate >= 500)
+		txdiv = 4;
+	else if (rate > 250)
+		txdiv = 8;
+	else if (rate >= 125)
+		txdiv = 16;
+	else
+		return;
+	tmp = mipi_tx->driver_data->dsi_get_pcw(rate, txdiv);
+
+	cmdq_pkt_write(handle, mipi_tx->cmdq_base,
+			mipi_tx->regs_pa + MIPITX_PLL_CON0, tmp, ~0);
+
+	reg_val = readl(mipi_tx->regs + MIPITX_PLL_CON1);
+
+	reg_val = reg_val & ~(mipi_tx->driver_data->dsi_pll_sdm_pcw_chg);
+
+	cmdq_pkt_write(handle, mipi_tx->cmdq_base,
+			mipi_tx->regs_pa + MIPITX_PLL_CON1, reg_val, ~0);
+
+	reg_val = reg_val | mipi_tx->driver_data->dsi_pll_sdm_pcw_chg;
+
+	cmdq_pkt_write(handle, mipi_tx->cmdq_base,
+			mipi_tx->regs_pa + MIPITX_PLL_CON1, reg_val, ~0);
+
+	reg_val = reg_val & ~(mipi_tx->driver_data->dsi_pll_sdm_pcw_chg);
+
+	cmdq_pkt_write(handle, mipi_tx->cmdq_base,
+			mipi_tx->regs_pa + MIPITX_PLL_CON1, reg_val, ~0);
+
+	DDPINFO("%s-\n", __func__);
+}
 
 static int mtk_mipi_tx_pll_determine_rate(struct clk_hw *hw,
 				    struct clk_rate_request *req)
@@ -3296,6 +3479,52 @@ static void refill_mipitx_impedance_mt6983(struct mtk_mipi_tx *mipi_tx)
 #endif /* mipitx impedance print */
 }
 
+/*
+ * MT6897 uses the MT6886 RT code layout: D0..D3/CK at lane blocks 0..4 and
+ * CK1 at lane block 6, stored at backup index 5.
+ */
+static unsigned int rt_mt6886_code_backup[2][6];
+static unsigned int rt_mt6886_dem_backup[2][6];
+
+static unsigned int mt6897_impedance_lane_ofs(unsigned int idx)
+{
+	return (idx < 5 ? idx : 6) * 0x100;
+}
+
+static void backup_mipitx_impedance_mt6897(struct mtk_mipi_tx *mipi_tx)
+{
+	unsigned int j, ofs;
+
+	for (j = 0; j < 6; j++) {
+		ofs = mt6897_impedance_lane_ofs(j);
+		rt_mt6886_code_backup[0][j] = readl(mipi_tx->regs +
+				MIPITX_D2P_RTCODE0_MT6886 + ofs);
+		rt_mt6886_code_backup[1][j] = readl(mipi_tx->regs +
+				MIPITX_D2N_RTCODE0_MT6886 + ofs);
+		rt_mt6886_dem_backup[0][j] = readl(mipi_tx->regs +
+				MIPITX_D2P_RT_DEM_CODE_MT6886 + ofs);
+		rt_mt6886_dem_backup[1][j] = readl(mipi_tx->regs +
+				MIPITX_D2N_RT_DEM_CODE_MT6886 + ofs);
+	}
+}
+
+static void refill_mipitx_impedance_mt6897(struct mtk_mipi_tx *mipi_tx)
+{
+	unsigned int j, ofs;
+
+	for (j = 0; j < 6; j++) {
+		ofs = mt6897_impedance_lane_ofs(j);
+		writel(rt_mt6886_code_backup[0][j], mipi_tx->regs +
+				MIPITX_D2P_RTCODE0_MT6886 + ofs);
+		writel(rt_mt6886_code_backup[1][j], mipi_tx->regs +
+				MIPITX_D2N_RTCODE0_MT6886 + ofs);
+		writel(rt_mt6886_dem_backup[0][j], mipi_tx->regs +
+				MIPITX_D2P_RT_DEM_CODE_MT6886 + ofs);
+		writel(rt_mt6886_dem_backup[1][j], mipi_tx->regs +
+				MIPITX_D2N_RT_DEM_CODE_MT6886 + ofs);
+	}
+}
+
 #endif
 
 static int mtk_mipi_tx_power_on(struct phy *phy)
@@ -3651,6 +3880,34 @@ static const struct mtk_mipitx_data mt6895_mipitx_cphy_data = {
 	.refill_mipitx_impedance = refill_mipitx_impedance_mt6983,
 };
 
+static const struct mtk_mipitx_data mt6897_mipitx_data = {
+	.mppll_preserve = (0 << 8),
+	.dsi_pll_sdm_pcw_chg = RG_DSI_PLL_SDM_PCW_CHG_MT6983,
+	.dsi_pll_en = RG_DSI_PLL_EN_MT6983,
+	.dsi_ssc_en = RG_DSI_PLL_SDM_SSC_EN_MT6983,
+	.ck_sw_ctl_en = MIPITX_CK_SW_CTL_EN_MT6983,
+	.d0_sw_ctl_en = MIPITX_D0_SW_CTL_EN_MT6983,
+	.d1_sw_ctl_en = MIPITX_D1_SW_CTL_EN_MT6983,
+	.d2_sw_ctl_en = MIPITX_D2_SW_CTL_EN_MT6983,
+	.d3_sw_ctl_en = MIPITX_D3_SW_CTL_EN_MT6983,
+	.d0_sw_lptx_pre_oe = MIPITX_D0_SW_LPTX_PRE_OE_MT6983,
+	.d0c_sw_lptx_pre_oe = MIPITX_D0C_SW_LPTX_PRE_OE_MT6983,
+	.d1_sw_lptx_pre_oe = MIPITX_D1_SW_LPTX_PRE_OE_MT6983,
+	.d1c_sw_lptx_pre_oe = MIPITX_D1C_SW_LPTX_PRE_OE_MT6983,
+	.d2_sw_lptx_pre_oe = MIPITX_D2_SW_LPTX_PRE_OE_MT6983,
+	.d2c_sw_lptx_pre_oe = MIPITX_D2C_SW_LPTX_PRE_OE_MT6983,
+	.d3_sw_lptx_pre_oe = MIPITX_D3_SW_LPTX_PRE_OE_MT6983,
+	.d3c_sw_lptx_pre_oe = MIPITX_D3C_SW_LPTX_PRE_OE_MT6983,
+	.ck_sw_lptx_pre_oe = MIPITX_CK_SW_LPTX_PRE_OE_MT6983,
+	.ckc_sw_lptx_pre_oe = MIPITX_CKC_SW_LPTX_PRE_OE_MT6983,
+	.pll_prepare = mtk_mipi_tx_pll_prepare_mt6897,
+	.pll_unprepare = mtk_mipi_tx_pll_unprepare_mt6983,
+	.dsi_get_pcw = _dsi_get_pcw_mt6897,
+	.backup_mipitx_impedance = backup_mipitx_impedance_mt6897,
+	.refill_mipitx_impedance = refill_mipitx_impedance_mt6897,
+	.pll_rate_switch_gce = mtk_mipi_tx_pll_rate_switch_gce_N4,
+};
+
 static const struct mtk_mipitx_data mt6873_mipitx_data = {
 	.mppll_preserve = (0 << 8),
 	.dsi_pll_sdm_pcw_chg = RG_DSI_PLL_SDM_PCW_CHG,
@@ -3895,6 +4152,7 @@ static const struct of_device_id mtk_mipi_tx_match[] = {
 	{.compatible = "mediatek,mt6893-mipi-tx", .data = &mt6885_mipitx_data},
 	{.compatible = "mediatek,mt6983-mipi-tx", .data = &mt6983_mipitx_data},
 	{.compatible = "mediatek,mt6895-mipi-tx", .data = &mt6895_mipitx_data},
+	{.compatible = "mediatek,mt6897-mipi-tx", .data = &mt6897_mipitx_data},
 	{.compatible = "mediatek,mt6873-mipi-tx", .data = &mt6873_mipitx_data},
 	{.compatible = "mediatek,mt6853-mipi-tx", .data = &mt6853_mipitx_data},
 	{.compatible = "mediatek,mt6833-mipi-tx", .data = &mt6833_mipitx_data},
