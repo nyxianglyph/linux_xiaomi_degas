@@ -36,6 +36,14 @@
 		clock-output-names = "clk26m";
 	};
 
+	/* System timer clock */
+	clk13m: clock-13m {
+		compatible = "fixed-clock";
+		#clock-cells = <0>;
+		clock-frequency = <13000000>;
+		clock-output-names = "clk13m";
+	};
+
 	clk32k: clock-32k {
 		compatible = "fixed-clock";
 		#clock-cells = <0>;
@@ -252,6 +260,14 @@
 			compatible = "mediatek,mt6589-wdt";
 			reg = <0x0 0x1c00a000 0x0 0x100>;
 			status = "disabled";
+		};
+
+		/* Keeps time and broadcasts ticks while CPUs sit in a timer-stop state */
+		systimer: timer@1cc10000 {
+			compatible = "mediatek,mt6897-timer", "mediatek,mt6765-timer";
+			reg = <0x0 0x1cc10000 0x0 0x1000>;
+			interrupts = <GIC_SPI 330 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&clk13m>;
 		};
 
 		/* CPU DVFS run by MCUPM; per-domain tables in its CSRAM */
