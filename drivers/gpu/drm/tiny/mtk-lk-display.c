@@ -38,6 +38,7 @@
 
 #define DSI_START		0x00
 #define DSI_INTSTA		0x0c
+#define DSI_TE_RDY		BIT(2)
 #define DSI_FRAME_DONE		BIT(4)
 #define DSI_BUSY		BIT(31)
 
@@ -52,6 +53,7 @@
 #define OVL_L0_ADDR		0xf40
 
 #define FRAME_TIMEOUT_US	100000
+#define TE_TIMEOUT_US		25000
 
 static const char * const mutex_names[] = {
 	"mutex-disp0", "mutex-disp1", "mutex-ovl0", "mutex-ovl1",
@@ -116,9 +118,20 @@ static int lk_wait_frame_done(struct lk_disp *lk)
 
 static void lk_send_frame(struct lk_disp *lk)
 {
+	u32 val;
 	int i;
 
+	/*
+	 * DSI does not hold the frame for the panel's TE: start right after
+	 * one, so the transfer (shorter than a panel refresh) stays ahead of
+	 * the scan-out of the panel RAM instead of tearing across it.
+	 */
 	writel(0, lk->dsi + DSI_INTSTA);
+	if (readl_poll_timeout_atomic(lk->dsi + DSI_INTSTA, val, val & DSI_TE_RDY,
+				      2, TE_TIMEOUT_US) && lk->timeouts++ < 8)
+		drm_warn(&lk->drm, "no TE from the panel\n");
+	writel(0, lk->dsi + DSI_INTSTA);
+
 	for (i = 0; i < ARRAY_SIZE(lk->mutex); i++)
 		writel(1, lk->mutex[i] + MUTEX_EN0);
 	writel(0, lk->dsi + DSI_START);
