@@ -11,14 +11,22 @@
  *
  * The pipe is split in two halves; the second OVL fetches the same buffer
  * from a fixed horizontal offset, which is taken from LK's setup.
+ *
+ * Disabling the pipe puts the panel to sleep with DCS commands sent through
+ * the DSI command queue, which LK leaves holding the frame write command;
+ * brightness is DCS 0x51 behind a backlight device.
  */
 
+#include <linux/backlight.h>
+#include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/of.h>
+#include <linux/mutex.h>
 #include <linux/platform_device.h>
+#include <linux/soc/mediatek/mtk-dvfsrc-mt6897.h>
 
 #include <drm/clients/drm_client_setup.h>
 #include <drm/drm_atomic_helper.h>
@@ -35,12 +43,22 @@
 #include <drm/drm_print.h>
 #include <drm/drm_probe_helper.h>
 #include <drm/drm_simple_kms_helper.h>
+#include <video/mipi_display.h>
 
 #define DSI_START		0x00
 #define DSI_INTSTA		0x0c
+#define DSI_CMD_DONE		BIT(1)
 #define DSI_TE_RDY		BIT(2)
 #define DSI_FRAME_DONE		BIT(4)
 #define DSI_BUSY		BIT(31)
+
+#define DSI_CMDQ_SIZE		0x60
+#define DSI_CMDQ_SIZE_SEL	BIT(15)
+#define DSI_CMDQ0		0xd00
+#define DSI_CMDQ_WORDS		2
+#define CMDQ_SHORT		0x00
+#define CMDQ_LONG		0x02
+#define CMDQ_HSTX		BIT(3)
 
 #define MUTEX_EN0		0x20
 
@@ -54,6 +72,10 @@
 
 #define FRAME_TIMEOUT_US	100000
 #define TE_TIMEOUT_US		25000
+#define CMD_TIMEOUT_US		20000
+
+#define BRIGHTNESS_MAX		2047
+#define BRIGHTNESS_DEFAULT	1024
 
 static const char * const mutex_names[] = {
 	"mutex-disp0", "mutex-disp1", "mutex-ovl0", "mutex-ovl1",
@@ -69,6 +91,9 @@ struct lk_disp {
 	void __iomem *mutex[ARRAY_SIZE(mutex_names)];
 	void __iomem *ovl[ARRAY_SIZE(ovl_names)];
 	u32 ovl1_xoff;		/* bytes at 32 bpp */
+	struct mutex dsi_lock;	/* frames and DCS commands */
+	struct backlight_device *bl;
+	bool panel_on;
 	unsigned int timeouts;
 	unsigned int frames;
 	unsigned int odd_frames;
@@ -138,6 +163,122 @@ static void lk_send_frame(struct lk_disp *lk)
 	writel(1, lk->dsi + DSI_START);
 }
 
+/*
+ * Send one DCS write in place of the frame command, then put LK's frame
+ * command back. At most 2 payload bytes after the command byte.
+ */
+static int lk_dcs_write(struct lk_disp *lk, const u8 *buf, size_t len)
+{
+	u32 saved[DSI_CMDQ_WORDS], size, val;
+	int i, ret;
+
+	if (WARN_ON(!len || len > 3))
+		return -EINVAL;
+
+	lockdep_assert_held(&lk->dsi_lock);
+	ret = lk_wait_idle(lk);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < DSI_CMDQ_WORDS; i++)
+		saved[i] = readl(lk->dsi + DSI_CMDQ0 + 4 * i);
+	size = readl(lk->dsi + DSI_CMDQ_SIZE);
+
+	if (len > 2) {
+		writel(len << 16 | MIPI_DSI_DCS_LONG_WRITE << 8 | CMDQ_LONG | CMDQ_HSTX,
+		       lk->dsi + DSI_CMDQ0);
+		writel(buf[0] | buf[1] << 8 | buf[2] << 16, lk->dsi + DSI_CMDQ0 + 4);
+		writel(DSI_CMDQ_SIZE_SEL | 2, lk->dsi + DSI_CMDQ_SIZE);
+	} else {
+		u8 type = len == 1 ? MIPI_DSI_DCS_SHORT_WRITE :
+				     MIPI_DSI_DCS_SHORT_WRITE_PARAM;
+
+		writel((len == 2 ? buf[1] << 24 : 0) | buf[0] << 16 | type << 8 |
+		       CMDQ_SHORT | CMDQ_HSTX, lk->dsi + DSI_CMDQ0);
+		writel(DSI_CMDQ_SIZE_SEL | 1, lk->dsi + DSI_CMDQ_SIZE);
+	}
+
+	writel(0, lk->dsi + DSI_INTSTA);
+	writel(0, lk->dsi + DSI_START);
+	writel(1, lk->dsi + DSI_START);
+	ret = readl_poll_timeout(lk->dsi + DSI_INTSTA, val,
+				 (val & DSI_CMD_DONE) && !(val & DSI_BUSY),
+				 20, CMD_TIMEOUT_US);
+
+	for (i = 0; i < DSI_CMDQ_WORDS; i++)
+		writel(saved[i], lk->dsi + DSI_CMDQ0 + 4 * i);
+	writel(size, lk->dsi + DSI_CMDQ_SIZE);
+	writel(0, lk->dsi + DSI_INTSTA);
+
+	if (ret)
+		drm_warn(&lk->drm, "DCS 0x%02x not sent (INTSTA 0x%08x)\n", buf[0], val);
+	return ret;
+}
+
+static int lk_dcs(struct lk_disp *lk, u8 cmd)
+{
+	return lk_dcs_write(lk, &cmd, 1);
+}
+
+static int lk_set_brightness(struct lk_disp *lk, unsigned int level)
+{
+	u8 buf[] = { MIPI_DCS_SET_DISPLAY_BRIGHTNESS, level >> 8, level & 0xff };
+
+	return lk_dcs_write(lk, buf, sizeof(buf));
+}
+
+static int lk_bl_update_status(struct backlight_device *bl)
+{
+	struct lk_disp *lk = bl_get_data(bl);
+	int ret = 0;
+
+	mutex_lock(&lk->dsi_lock);
+	if (lk->panel_on)
+		ret = lk_set_brightness(lk, backlight_get_brightness(bl));
+	mutex_unlock(&lk->dsi_lock);
+	return ret;
+}
+
+static const struct backlight_ops lk_bl_ops = {
+	.update_status = lk_bl_update_status,
+};
+
+static void lk_pipe_enable(struct drm_simple_display_pipe *pipe,
+			   struct drm_crtc_state *crtc_state,
+			   struct drm_plane_state *plane_state)
+{
+	struct lk_disp *lk = to_lk(pipe->crtc.dev);
+
+	mutex_lock(&lk->dsi_lock);
+	if (!lk->panel_on) {
+		/* DRAM up first: the next frame must not underflow. */
+		mtk_dvfsrc_mt6897_display_active(true);
+		lk_dcs(lk, MIPI_DCS_EXIT_SLEEP_MODE);
+		msleep(120);
+		lk_dcs(lk, MIPI_DCS_SET_DISPLAY_ON);
+		lk_set_brightness(lk, backlight_get_brightness(lk->bl));
+		lk->panel_on = true;
+	}
+	mutex_unlock(&lk->dsi_lock);
+	/* The panel RAM was lost in sleep; update() sends the first frame. */
+}
+
+static void lk_pipe_disable(struct drm_simple_display_pipe *pipe)
+{
+	struct lk_disp *lk = to_lk(pipe->crtc.dev);
+
+	mutex_lock(&lk->dsi_lock);
+	if (lk->panel_on) {
+		lk_dcs(lk, MIPI_DCS_SET_DISPLAY_OFF);
+		msleep(20);
+		lk_dcs(lk, MIPI_DCS_ENTER_SLEEP_MODE);
+		msleep(120);
+		lk->panel_on = false;
+		mtk_dvfsrc_mt6897_display_active(false);
+	}
+	mutex_unlock(&lk->dsi_lock);
+}
+
 static void lk_pipe_update(struct drm_simple_display_pipe *pipe,
 			   struct drm_plane_state *old_state)
 {
@@ -150,9 +291,10 @@ static void lk_pipe_update(struct drm_simple_display_pipe *pipe,
 	if (!fb || !pipe->crtc.state->active)
 		return;
 
+	mutex_lock(&lk->dsi_lock);
 	/* The previous frame must have left DSI before the OVLs change. */
-	if (lk_wait_idle(lk))
-		return;
+	if (!lk->panel_on || lk_wait_idle(lk))
+		goto out;
 
 	addr = drm_fb_dma_get_gem_addr(fb, state, 0);
 	for (i = 0; i < ARRAY_SIZE(lk->ovl); i++) {
@@ -170,6 +312,8 @@ static void lk_pipe_update(struct drm_simple_display_pipe *pipe,
 	 * returns, so waiting here paces clients to the panel transfer.
 	 */
 	lk_wait_frame_done(lk);
+out:
+	mutex_unlock(&lk->dsi_lock);
 }
 
 static enum drm_mode_status lk_pipe_mode_valid(struct drm_simple_display_pipe *pipe,
@@ -185,6 +329,8 @@ static enum drm_mode_status lk_pipe_mode_valid(struct drm_simple_display_pipe *p
 
 static const struct drm_simple_display_pipe_funcs lk_pipe_funcs = {
 	.mode_valid = lk_pipe_mode_valid,
+	.enable = lk_pipe_enable,
+	.disable = lk_pipe_disable,
 	.update = lk_pipe_update,
 };
 
@@ -272,6 +418,26 @@ static int lk_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, -ENODEV,
 				     "unexpected LK layer setup 0x%08x/0x%08x\n", a0, a1);
 	lk->ovl1_xoff = a1 - a0;
+	lk->panel_on = true;		/* LK leaves the panel lit */
+	ret = drmm_mutex_init(&lk->drm, &lk->dsi_lock);
+	if (ret)
+		return ret;
+
+	{
+		struct backlight_properties props = {
+			.type = BACKLIGHT_RAW,
+			.max_brightness = BRIGHTNESS_MAX,
+			.brightness = BRIGHTNESS_DEFAULT,
+		};
+
+		lk->bl = devm_backlight_device_register(dev, "panel-dcs", dev, lk,
+							&lk_bl_ops, &props);
+		if (IS_ERR(lk->bl))
+			return PTR_ERR(lk->bl);
+	}
+	mutex_lock(&lk->dsi_lock);
+	lk_set_brightness(lk, BRIGHTNESS_DEFAULT);
+	mutex_unlock(&lk->dsi_lock);
 
 	/* The OVLs fetch physical addresses below 4 GiB. */
 	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(32));

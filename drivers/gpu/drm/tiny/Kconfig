@@ -27,6 +27,8 @@ config DRM_ARCPGU
 config DRM_MTK_LK_DISPLAY
 	tristate "MediaTek bootloader-initialised DSI command mode display"
 	depends on DRM && OF && (ARCH_MEDIATEK || COMPILE_TEST)
+	depends on MTK_DVFSRC_MT6897 || !MTK_DVFSRC_MT6897
+	select BACKLIGHT_CLASS_DEVICE
 	select DRM_CLIENT_SELECTION
 	select DRM_GEM_DMA_HELPER
 	select DRM_KMS_HELPER
