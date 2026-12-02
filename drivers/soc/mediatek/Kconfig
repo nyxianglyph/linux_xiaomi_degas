@@ -135,6 +135,15 @@ config MTK_SCPSYS_MT6897_GPUSYS
 	  "mediatek,mt6897-gpusys" controller (base 0x13f91000). Required so a
 	  consumer (e.g. panthor) can power the Mali GPU block.
 
+config MTK_LK_CMD_REFRESH
+	tristate "Refresh a bootloader-configured DSI command mode display"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	help
+	  Periodically pushes the bootloader framebuffer to a DSI command
+	  mode panel that LK left configured, so that a simple-framebuffer
+	  console is visible before a display driver exists. Used on the
+	  MT6897 Xiaomi 14T.
+
 config MTK_SCPSYS_MT6897
 	bool "MediaTek MT6897 SPM power domains"
 	depends on ARCH_MEDIATEK
