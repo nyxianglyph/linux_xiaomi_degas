@@ -4,14 +4,14 @@
  *
  * Codename: degas
  *
- * Stage S1: boot to an initramfs shell over USB (ACM/RNDIS), log to pstore.
- * There is no MT6897 topckgen/pinctrl clock driver yet, so every clock is a
- * fixed placeholder and nothing that LK left running may be gated:
- * clk_ignore_unused keeps the clock core away from the hardware. The mt6897
- * scpsys driver only registers the conn domain (registered off), so genpd
- * never owns the UFS/USB MTCMOS that LK leaves on. The panel runs in DSI
- * command mode, so
- * a simple-framebuffer would never reach the glass; there is no fbcon here.
+ * The initramfs boots the Debian rootfs in super/linux, or stays in a rescue
+ * shell over USB (ACM/NCM). Nothing that LK left running may be gated yet:
+ * clk_ignore_unused and regulator_ignore_unused keep the cores away from it,
+ * and the display power domains register as off.
+ *
+ * The panel runs in DSI command mode on LK's pipe. fbcon draws into LK's
+ * framebuffer through simplefb and mtk-lk-cmd-refresh pushes it to the panel
+ * until the DRM driver can drive the display.
  */
 
 /dts-v1/;
@@ -46,6 +46,31 @@
 		 * /init, hence the distinct /degasinit.
 		 */
 		bootargs = "console=tty0 ignore_loglevel printk.devkmsg=on log_buf_len=2M clk_ignore_unused regulator_ignore_unused deferred_probe_timeout=30 rdinit=/degasinit";
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		framebuffer@fcc2f000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0xfcc2f000 0x0 0xcea000>;
+			width = <1220>;
+			height = <2712>;
+			stride = <4992>;
+			format = "x8r8g8b8";
+		};
+	};
+
+	lk-display-refresh {
+		compatible = "mediatek,mt6897-lk-cmd-refresh";
+		reg = <0x0 0x1400d000 0x0 0x1000>,
+		      <0x0 0x14001000 0x0 0x1000>,
+		      <0x0 0x14201000 0x0 0x1000>,
+		      <0x0 0x14401000 0x0 0x1000>,
+		      <0x0 0x14601000 0x0 0x1000>,
+		      <0x0 0x14402000 0x0 0x1000>,
+		      <0x0 0x14602000 0x0 0x1000>;
+		reg-names = "dsi", "mutex-disp0", "mutex-disp1", "mutex-ovl0",
+			    "mutex-ovl1", "ovl0", "ovl1";
 	};
 
 	/* USB 3.3V rail: LK powers it for fastboot and leaves it on. */

@@ -242,6 +242,7 @@
 		mblock-15-framebuffer {
 			reg = <0x00 0xfcc2f000 0x00 0x33d0000>;
 			compatible = "mediatek,framebuffer";
+			no-map;
 		};
 
 		mblock-14-me_gpu_reserved {
