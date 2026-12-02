@@ -246,6 +246,14 @@
 			status = "disabled";
 		};
 
+		/* Idle until started through the VCOREFS SiP call */
+		dvfsrc: dvfsrc@1c00f000 {
+			compatible = "mediatek,mt6897-dvfsrc";
+			reg = <0x0 0x1c00f000 0x0 0x1000>,
+			      <0x0 0x1c001000 0x0 0x1000>;
+			reg-names = "dvfsrc", "spm";
+		};
+
 		/*
 		 * Pin control and the always-on clock/system controllers.
 		 */
