@@ -379,6 +379,13 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
 	unsigned long freq = ULONG_MAX;
 	int ret;
 
+	/*
+	 * MT6897: the GPUEB OPP tables differ from MT6895's and are not known
+	 * yet; run at the EB's boot OPP without devfreq.
+	 */
+	if (of_machine_is_compatible("mediatek,mt6897"))
+		return 0;
+
 	pdevfreq = drmm_kzalloc(&ptdev->base, sizeof(*ptdev->devfreq), GFP_KERNEL);
 	if (!pdevfreq)
 		return -ENOMEM;
@@ -572,7 +579,7 @@ unsigned long panthor_devfreq_get_freq(struct panthor_device *ptdev)
 	unsigned long freq = 0;
 	int ret;
 
-	if (!pdevfreq->devfreq)
+	if (!pdevfreq || !pdevfreq->devfreq)
 		return 0;
 
 	ret = pdevfreq->devfreq->profile->get_cur_freq(ptdev->base.dev, &freq);
