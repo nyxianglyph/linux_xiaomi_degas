@@ -1028,6 +1028,19 @@ bool ssusb_gadget_ip_sleep_check(struct ssusb_mtk *ssusb)
 	if (!mtu)
 		return true;
 
+	/*
+	 * A Type-C port with nothing attached maps NONE to the device role
+	 * and only drops VBUS-valid: the gadget stays started, but with no
+	 * host on the bus the IP never reports sleep.
+	 */
+	if (ssusb->otg_switch.role_sw_used &&
+	    READ_ONCE(ssusb->otg_switch.desired_role) == USB_ROLE_NONE)
+		return false;
+
+	/* Same once the host went away, whatever the role switch says. */
+	if (mtu->g.state == USB_STATE_NOTATTACHED)
+		return false;
+
 	/* device is started and pullup D+, ip can sleep */
 	if (mtu->is_active && mtu->softconnect)
 		return true;
