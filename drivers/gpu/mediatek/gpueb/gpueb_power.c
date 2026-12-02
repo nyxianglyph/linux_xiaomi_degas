@@ -9,8 +9,10 @@
 
 #include <linux/debugfs.h>
 #include <linux/fs.h>
+#include <linux/io.h>
 #include <linux/mutex.h>
 #include <linux/of.h>
+#include <linux/of_address.h>
 #include <linux/printk.h>
 #include <linux/seq_file.h>
 #include <linux/soc/mediatek/mt6895_gpueb.h>
@@ -21,7 +23,47 @@
 #include "gpufreq_ipi.h"
 
 static DEFINE_MUTEX(gpueb_power_lock);
-static struct gpufreq_ipi_data gpueb_power_recv_msg;
+
+/*
+ * MT6897 firmware: the message starts with a magic word the EB leaves in
+ * GPR 13, the payload sits at 0x10, COMMIT moved to 8, and the status block
+ * is the whole 16 KiB MEM_ID_GPUFREQ (stock mtk_gpufreq_wrapper.ko).
+ */
+struct gpufreq_ipi_data_mt6897 {
+	u32 magic;
+	u32 cmd_id;
+	u32 target;
+	u32 pad;
+	union {
+		s32 return_value;
+		u32 power_state;
+		s32 oppidx;
+		struct {
+			u64 base;
+			u32 size;
+		} addr;
+	} u;
+};
+static_assert(sizeof(struct gpufreq_ipi_data_mt6897) == 32);
+
+#define MT6897_CMD_COMMIT		8
+#define MT6897_GPR_MAGIC		13
+#define MT6897_STATUS_SZ		0x4000
+#define MT6897_ST_POWER_COUNT		(0x1c / 4)
+#define MT6897_ST_BUCK			(0x20 / 4)
+#define MT6897_ST_MTCMOS		(0x24 / 4)
+#define MT6897_ST_CG			(0x28 / 4)
+#define MT6897_ST_ACTIVE		(0x2c / 4)
+#define MT6897_ST_POWER_CTRL_EN		(0xc4 / 4)
+#define MT6897_ST_SHADER_PRESENT	(0xd0 / 4)
+
+static union {
+	struct gpufreq_ipi_data v1;
+	struct gpufreq_ipi_data_mt6897 v2;
+} gpueb_power_recv;
+#define gpueb_power_recv_msg gpueb_power_recv.v1
+static bool gpueb_mt6897;
+static u32 gpueb_ipi_magic;
 static int gpueb_power_channel = -1;
 static bool gpueb_power_registered;
 
@@ -67,6 +109,114 @@ static int gpueb_gpufreq_status_show(struct seq_file *s, void *unused)
 }
 DEFINE_SHOW_ATTRIBUTE(gpueb_gpufreq_status);
 
+static u32 *gpueb_mt6897_status(void)
+{
+	phys_addr_t va = gpueb_get_reserve_mem_virt_by_name("MEM_ID_GPUFREQ");
+
+	if (!va || IS_ERR_VALUE(va))
+		return NULL;
+	return (u32 *)(uintptr_t)va;
+}
+
+static int gpueb_mt6897_send(struct gpufreq_ipi_data_mt6897 *msg)
+{
+	int ret;
+
+	msg->magic = gpueb_ipi_magic;
+	ret = mtk_ipi_send_compl(&gpueb_ipidev, gpueb_power_channel,
+				 IPI_SEND_POLLING, msg,
+				 sizeof(*msg) / sizeof(u32), IPI_TIMEOUT_MS);
+	if (ret != IPI_ACTION_DONE)
+		return -EIO;
+	return gpueb_power_recv.v2.u.return_value < 0 ?
+	       gpueb_power_recv.v2.u.return_value : 0;
+}
+
+/* The EB leaves a magic in GPR 13; stock reads it once and clears it. */
+static int gpueb_mt6897_read_magic(void)
+{
+	struct device_node *np;
+	void __iomem *gpr;
+	int idx;
+
+	if (gpueb_ipi_magic)
+		return 0;
+
+	np = of_find_compatible_node(NULL, NULL, "mediatek,gpueb");
+	if (!np)
+		return -ENODEV;
+	idx = of_property_match_string(np, "reg-names", "gpueb_gpr_base");
+	gpr = idx < 0 ? NULL : of_iomap(np, idx);
+	of_node_put(np);
+	if (!gpr)
+		return -ENODEV;
+
+	gpueb_ipi_magic = readl(gpr + 4 * MT6897_GPR_MAGIC);
+	if (gpueb_ipi_magic)
+		writel(0, gpr + 4 * MT6897_GPR_MAGIC);
+	iounmap(gpr);
+
+	if (!gpueb_ipi_magic) {
+		pr_err("GPUEB: no IPI magic in GPR %d\n", MT6897_GPR_MAGIC);
+		return -EINVAL;
+	}
+	return 0;
+}
+
+static int gpueb_mt6897_init_shared(void)
+{
+	struct gpufreq_ipi_data_mt6897 msg = {};
+	phys_addr_t pa = gpueb_get_reserve_mem_phys_by_name("MEM_ID_GPUFREQ");
+	u32 *st = gpueb_mt6897_status();
+	int ret;
+
+	if (!pa || !st)
+		return -ENOMEM;
+
+	ret = gpueb_mt6897_read_magic();
+	if (ret)
+		return ret;
+
+	memset(st, 0, MT6897_STATUS_SZ);
+	msg.cmd_id = CMD_INIT_SHARED_MEM;
+	msg.u.addr.base = pa;
+	msg.u.addr.size = MT6897_STATUS_SZ;
+	ret = gpueb_mt6897_send(&msg);
+	pr_info("GPUEB: INIT_SHARED_MEM ret=%d power_ctrl=%u shader=0x%x\n", ret,
+		st[MT6897_ST_POWER_CTRL_EN], st[MT6897_ST_SHADER_PRESENT]);
+	return ret;
+}
+
+/*
+ * Power is confirmed only when the EB reports the MTCMOS and the BG3D clock
+ * as on. Panthor must not touch the GPU otherwise: reading a powered-down
+ * MFG block is a DEVAPC violation that resets the phone.
+ */
+static int gpueb_mt6897_power(bool on)
+{
+	struct gpufreq_ipi_data_mt6897 msg = {};
+	u32 *st = gpueb_mt6897_status();
+	int ret = 0;
+
+	if (!st)
+		return -ENOMEM;
+
+	if (st[MT6897_ST_POWER_CTRL_EN]) {
+		msg.cmd_id = CMD_POWER_CONTROL;
+		msg.u.power_state = on ? POWER_ON : POWER_OFF;
+		ret = gpueb_mt6897_send(&msg);
+	}
+
+	pr_info("GPUEB: power(%d) ret=%d ctrl=%u count=%u buck=%u mtcmos=%u cg=%u active=%u\n",
+		on, ret, st[MT6897_ST_POWER_CTRL_EN], st[MT6897_ST_POWER_COUNT],
+		st[MT6897_ST_BUCK], st[MT6897_ST_MTCMOS], st[MT6897_ST_CG],
+		st[MT6897_ST_ACTIVE]);
+
+	if (!ret && on && (!st[MT6897_ST_MTCMOS] || !st[MT6897_ST_CG]))
+		ret = -EIO;
+	return ret;
+}
+
 static int gpueb_power_init_locked(void)
 {
 	struct gpufreq_ipi_data msg = {};
@@ -76,6 +226,8 @@ static int gpueb_power_init_locked(void)
 
 	if (gpueb_power_registered)
 		return 0;
+
+	mt6895_gpueb_available();	/* picks the MT6897 protocol */
 
 	if (!gpueb_ipidev.ipi_inited)
 		return -EPROBE_DEFER;
@@ -88,6 +240,16 @@ static int gpueb_power_init_locked(void)
 			       &gpueb_power_recv_msg);
 	if (ret != IPI_ACTION_DONE && ret != IPI_DUPLEX)
 		return -EIO;
+
+	if (gpueb_mt6897) {
+		ret = gpueb_mt6897_init_shared();
+		if (ret)
+			return ret;
+		gpueb_power_registered = true;
+		debugfs_create_file("gpueb_gpufreq_status", 0444, NULL, NULL,
+				    &gpueb_gpufreq_status_fops);
+		return 0;
+	}
 
 	shared_mem_pa = gpueb_get_reserve_mem_phys_by_name("MEM_ID_GPUFREQ");
 	shared_mem_size = gpueb_get_reserve_mem_size_by_name("MEM_ID_GPUFREQ");
@@ -121,6 +283,20 @@ static int gpueb_power_commit_locked(int target, int oppidx)
 	static unsigned int commit_count;
 	int ret;
 
+	if (gpueb_mt6897) {
+		struct gpufreq_ipi_data_mt6897 m = {
+			.cmd_id = MT6897_CMD_COMMIT,
+			.target = target,
+			.u.oppidx = oppidx,
+		};
+
+		ret = gpueb_mt6897_send(&m);
+		if (commit_count++ < 16)
+			pr_info("GPUEB: COMMIT target=%d idx=%d ret=%d\n",
+				target, oppidx, ret);
+		return ret;
+	}
+
 	msg.cmd_id = CMD_COMMIT;
 	msg.target = target;
 	msg.u.oppidx = oppidx;
@@ -149,6 +325,8 @@ bool mt6895_gpueb_available(void)
 
 	np = of_find_compatible_node(NULL, NULL, "mediatek,gpueb");
 	available = np != NULL;
+	if (np)
+		gpueb_mt6897 = of_device_is_compatible(np, "mediatek,mt6897-gpueb");
 	of_node_put(np);
 
 	return available;
@@ -165,6 +343,11 @@ int mt6895_gpueb_power_control(unsigned int power_on)
 	ret = gpueb_power_init_locked();
 	if (ret)
 		goto out;
+
+	if (gpueb_mt6897) {
+		ret = gpueb_mt6897_power(power_on);
+		goto out;
+	}
 
 	msg.cmd_id = CMD_POWER_CONTROL;
 	msg.u.power_state = power_on ? POWER_ON : POWER_OFF;
