@@ -21,6 +21,7 @@
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/io.h>
+#include <linux/interrupt.h>
 #include <linux/iopoll.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -46,6 +47,7 @@
 #include <video/mipi_display.h>
 
 #define DSI_START		0x00
+#define DSI_INTEN		0x08
 #define DSI_INTSTA		0x0c
 #define DSI_CMD_DONE		BIT(1)
 #define DSI_TE_RDY		BIT(2)
@@ -93,6 +95,9 @@ struct lk_disp {
 	u32 ovl1_xoff;		/* bytes at 32 bpp */
 	struct mutex dsi_lock;	/* frames and DCS commands */
 	struct backlight_device *bl;
+	int irq;
+	bool armed;		/* trigger on the next TE */
+	struct completion frame_done;
 	bool panel_on;
 	unsigned int timeouts;
 	unsigned int frames;
@@ -141,10 +146,71 @@ static int lk_wait_frame_done(struct lk_disp *lk)
 	return ret;
 }
 
+static void lk_trigger(struct lk_disp *lk)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(lk->mutex); i++)
+		writel(1, lk->mutex[i] + MUTEX_EN0);
+	writel(0, lk->dsi + DSI_START);
+	writel(1, lk->dsi + DSI_START);
+}
+
+/*
+ * With the DSI interrupt, the frame is started from the TE interrupt itself,
+ * so nothing can delay it past the panel's blanking; the flip then waits
+ * for FRAME_DONE. INTSTA bits are cleared by writing them as zero.
+ */
+static irqreturn_t lk_irq(int irq, void *data)
+{
+	struct lk_disp *lk = data;
+	u32 sta = readl(lk->dsi + DSI_INTSTA);
+
+	if (READ_ONCE(lk->armed) && (sta & DSI_TE_RDY)) {
+		writel(sta & ~(DSI_TE_RDY | DSI_FRAME_DONE), lk->dsi + DSI_INTSTA);
+		WRITE_ONCE(lk->armed, false);
+		writel(DSI_FRAME_DONE, lk->dsi + DSI_INTEN);
+		lk_trigger(lk);
+		return IRQ_HANDLED;
+	}
+
+	if (!READ_ONCE(lk->armed) && (sta & DSI_FRAME_DONE)) {
+		writel(0, lk->dsi + DSI_INTEN);
+		writel(sta & ~DSI_FRAME_DONE, lk->dsi + DSI_INTSTA);
+		complete(&lk->frame_done);
+		return IRQ_HANDLED;
+	}
+
+	/* Not ours to act on: mask everything so a level IRQ cannot storm. */
+	writel(0, lk->dsi + DSI_INTEN);
+	return sta ? IRQ_HANDLED : IRQ_NONE;
+}
+
+static bool lk_send_frame_irq(struct lk_disp *lk)
+{
+	unsigned long left;
+
+	reinit_completion(&lk->frame_done);
+	writel(0, lk->dsi + DSI_INTSTA);
+	WRITE_ONCE(lk->armed, true);
+	writel(DSI_TE_RDY, lk->dsi + DSI_INTEN);
+
+	left = wait_for_completion_timeout(&lk->frame_done,
+					   usecs_to_jiffies(TE_TIMEOUT_US + FRAME_TIMEOUT_US));
+	if (!left) {
+		writel(0, lk->dsi + DSI_INTEN);
+		WRITE_ONCE(lk->armed, false);
+		if (lk->timeouts++ < 8)
+			drm_warn(&lk->drm, "frame not done (INTSTA 0x%08x)\n",
+				 readl(lk->dsi + DSI_INTSTA));
+	}
+	lk->frames++;
+	return left;
+}
+
 static void lk_send_frame(struct lk_disp *lk)
 {
 	u32 val;
-	int i;
 
 	/*
 	 * DSI does not hold the frame for the panel's TE: start right after
@@ -156,11 +222,7 @@ static void lk_send_frame(struct lk_disp *lk)
 				      2, TE_TIMEOUT_US) && lk->timeouts++ < 8)
 		drm_warn(&lk->drm, "no TE from the panel\n");
 	writel(0, lk->dsi + DSI_INTSTA);
-
-	for (i = 0; i < ARRAY_SIZE(lk->mutex); i++)
-		writel(1, lk->mutex[i] + MUTEX_EN0);
-	writel(0, lk->dsi + DSI_START);
-	writel(1, lk->dsi + DSI_START);
+	lk_trigger(lk);
 }
 
 /*
@@ -305,6 +367,11 @@ static void lk_pipe_update(struct drm_simple_display_pipe *pipe,
 		writel(addr + (i ? lk->ovl1_xoff : 0), ovl + OVL_L0_ADDR);
 	}
 
+	if (lk->irq > 0) {
+		lk_send_frame_irq(lk);
+		goto out;
+	}
+
 	lk_send_frame(lk);
 
 	/*
@@ -419,6 +486,14 @@ static int lk_probe(struct platform_device *pdev)
 				     "unexpected LK layer setup 0x%08x/0x%08x\n", a0, a1);
 	lk->ovl1_xoff = a1 - a0;
 	lk->panel_on = true;		/* LK leaves the panel lit */
+	init_completion(&lk->frame_done);
+	writel(0, lk->dsi + DSI_INTEN);
+	lk->irq = platform_get_irq_optional(pdev, 0);
+	if (lk->irq > 0) {
+		ret = devm_request_irq(dev, lk->irq, lk_irq, 0, "mtk-lk-display", lk);
+		if (ret)
+			return ret;
+	}
 	ret = drmm_mutex_init(&lk->drm, &lk->dsi_lock);
 	if (ret)
 		return ret;

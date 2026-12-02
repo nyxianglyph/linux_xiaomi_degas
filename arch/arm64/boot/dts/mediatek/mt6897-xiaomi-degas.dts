@@ -55,6 +55,7 @@
 	/* LK's DSI command mode pipe, flipped by mtk-lk-display */
 	display@1400d000 {
 		compatible = "mediatek,mt6897-lk-display";
+		interrupts = <GIC_SPI 368 IRQ_TYPE_LEVEL_HIGH 0>;	/* DSI0 */
 		width = <1220>;
 		height = <2712>;
 		width-mm = <70>;
