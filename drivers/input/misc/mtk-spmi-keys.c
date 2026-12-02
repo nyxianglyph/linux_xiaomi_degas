@@ -28,7 +28,9 @@
 #include <linux/bits.h>
 #include <linux/input.h>
 #include <linux/reboot.h>
+#include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/pm_wakeirq.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
@@ -89,7 +91,25 @@ struct mtk_keys {
 	u32 last_status;
 	unsigned long pwr_press_jiffies;
 	bool pwr_restart_armed;
+	int pwr_irq;		/* PMIC PWRKEY press, the system wake source */
+	bool suspended;
+	bool woken;
 };
+
+/*
+ * Polling cannot wake a suspended system. With the PMIC in interrupt mode,
+ * the power key press interrupt wakes it and kicks the poll.
+ */
+static irqreturn_t mtk_keys_pwr_irq(int irq, void *data)
+{
+	struct mtk_keys *keys = data;
+
+	if (READ_ONCE(keys->suspended))
+		WRITE_ONCE(keys->woken, true);
+	pm_wakeup_dev_event(keys->dev, 0, true);
+	mod_delayed_work(system_wq, &keys->poll_work, 0);
+	return IRQ_HANDLED;
+}
 
 static void mtk_keys_work(struct work_struct *work)
 {
@@ -300,8 +320,21 @@ static int mtk_keys_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, keys);
 
-	dev_info(dev, "probed %d keys (polling %dms)\n",
-		 keys->num_keys, MTK_KEYS_POLL_MS);
+	keys->pwr_irq = keys->num_keys ? platform_get_irq_optional(pdev, 0) : -ENXIO;
+	if (keys->pwr_irq > 0) {
+		error = devm_request_threaded_irq(dev, keys->pwr_irq, NULL,
+						  mtk_keys_pwr_irq, IRQF_ONESHOT,
+						  "mtk-spmi-pwrkey", keys);
+		if (error)
+			return error;
+		device_init_wakeup(dev, true);
+		error = dev_pm_set_wake_irq(dev, keys->pwr_irq);
+		if (error)
+			dev_warn(dev, "no wake IRQ: %d\n", error);
+	}
+
+	dev_info(dev, "probed %d keys (polling %dms, power key irq %d)\n",
+		 keys->num_keys, MTK_KEYS_POLL_MS, keys->pwr_irq);
 
 	return 0;
 }
@@ -310,8 +343,52 @@ static void mtk_keys_remove(struct platform_device *pdev)
 {
 	struct mtk_keys *keys = platform_get_drvdata(pdev);
 
+	if (keys->pwr_irq > 0)
+		dev_pm_clear_wake_irq(&pdev->dev);
 	cancel_delayed_work_sync(&keys->poll_work);
 }
+
+static int mtk_keys_suspend(struct device *dev)
+{
+	struct mtk_keys *keys = dev_get_drvdata(dev);
+
+	if (!keys->num_keys)
+		return 0;
+	/* A 30 ms poll would keep waking the CPUs. */
+	cancel_delayed_work_sync(&keys->poll_work);
+	WRITE_ONCE(keys->woken, false);
+	WRITE_ONCE(keys->suspended, true);
+	return 0;
+}
+
+static int mtk_keys_resume(struct device *dev)
+{
+	struct mtk_keys *keys = dev_get_drvdata(dev);
+	int i;
+
+	if (!keys->num_keys)
+		return 0;
+	WRITE_ONCE(keys->suspended, false);
+
+	/*
+	 * A short press is often over before the poll restarts: report it,
+	 * so the shell turns the screen back on.
+	 */
+	if (READ_ONCE(keys->woken)) {
+		for (i = 0; i < keys->num_keys; i++) {
+			if (keys->keys[i].keycode != KEY_POWER || keys->key_pressed[i])
+				continue;
+			input_report_key(keys->input_dev, KEY_POWER, 1);
+			input_sync(keys->input_dev);
+			input_report_key(keys->input_dev, KEY_POWER, 0);
+			input_sync(keys->input_dev);
+		}
+	}
+	schedule_delayed_work(&keys->poll_work, 0);
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mtk_keys_pm_ops, mtk_keys_suspend, mtk_keys_resume);
 
 static const struct of_device_id mtk_keys_of_match[] = {
 	{ .compatible = "mediatek,mt6363-keys" },
@@ -323,6 +400,7 @@ static struct platform_driver mtk_keys_driver = {
 	.driver = {
 		.name = "mtk-spmi-keys",
 		.of_match_table = mtk_keys_of_match,
+		.pm = pm_sleep_ptr(&mtk_keys_pm_ops),
 	},
 	.probe = mtk_keys_probe,
 	.remove = mtk_keys_remove,

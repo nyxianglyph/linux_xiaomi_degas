@@ -529,6 +529,10 @@
 			mt6363: pmic@4 {
 				compatible = "mediatek,mt6363";
 				reg = <4 0>;
+				/* interrupt mode: the power key must wake the system */
+				interrupts = <4>;
+				interrupt-controller;
+				#interrupt-cells = <2>;
 
 				mt6363keys: mt6363keys {
 					compatible = "mediatek,mt6363-keys";
