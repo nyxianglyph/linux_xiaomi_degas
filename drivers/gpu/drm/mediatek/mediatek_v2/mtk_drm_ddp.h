@@ -41,7 +41,9 @@ struct mtk_disp_mutex {
 
 struct mtk_disp_ddp_data {
 	const unsigned int *mutex_mod;
+	const unsigned int *mutex_ovlsys_mod;
 	const unsigned int *mutex_sof;
+	const unsigned int *mutex_ovlsys_sof;
 	unsigned int mutex_mod_reg;
 	unsigned int mutex_sof_reg;
 	const unsigned int *dispsys_map;
@@ -57,6 +59,12 @@ struct mtk_ddp {
 	struct clk *side_clk;
 	void __iomem *side_regs;
 	resource_size_t side_regs_pa;
+
+	/* OVLSYS0 mutex (MT6897-style split pipe), NULL when absent */
+	unsigned int ovlsys_num;
+	struct clk *ovlsys0_clk;
+	void __iomem *ovlsys0_regs;
+	resource_size_t ovlsys0_regs_pa;
 	struct mtk_disp_mutex mutex[10];
 	const struct mtk_disp_ddp_data *data;
 	struct cmdq_base *cmdq_base;
@@ -156,6 +164,10 @@ void mtk_ddp_remove_dsc_prim_MT6879(struct mtk_drm_crtc *mtk_crtc,
 void mtk_ddp_insert_dsc_prim_MT6855(struct mtk_drm_crtc *mtk_crtc,
 	struct cmdq_pkt *handle);
 void mtk_ddp_remove_dsc_prim_MT6855(struct mtk_drm_crtc *mtk_crtc,
+	struct cmdq_pkt *handle);
+void mtk_ddp_insert_dsc_prim_MT6897(struct mtk_drm_crtc *mtk_crtc,
+	struct cmdq_pkt *handle);
+void mtk_ddp_remove_dsc_prim_MT6897(struct mtk_drm_crtc *mtk_crtc,
 	struct cmdq_pkt *handle);
 void mtk_ddp_connect_dual_pipe_path(struct mtk_drm_crtc *mtk_crtc,
 	struct mtk_disp_mutex *mutex);

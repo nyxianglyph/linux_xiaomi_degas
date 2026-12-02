@@ -2782,6 +2782,35 @@ static const struct mtk_crtc_path_data mt6895_mtk_third_path_data = {
 	.addon_data = mt6895_addon_ext,
 };
 
+/*
+ * MT6897 main path with PQ bypassed: the OVLSYS0 blend output goes through
+ * OVLSYS_DLO_ASYNC3 -> DLI_ASYNC0 into DISPSYS0, then over the PQ, panel,
+ * comp and merge crossbars to DSI0. DSC0 is spliced in between the panel and
+ * comp crossbars by mtk_ddp_insert_dsc_prim_MT6897().
+ */
+static const enum mtk_ddp_comp_id mt6897_mtk_ddp_main[] = {
+	DDP_COMPONENT_OVL0_2L,		DDP_COMPONENT_OVLSYS_DLO_ASYNC3,
+	DDP_COMPONENT_DLI_ASYNC0,	DDP_COMPONENT_PQ0_IN_CB0,
+	DDP_COMPONENT_PQ0_OUT_CB3,	DDP_COMPONENT_PANEL0_COMP_OUT_CB1,
+	DDP_COMPONENT_COMP0_OUT_CB3,	DDP_COMPONENT_MERGE0_OUT_CB0,
+	DDP_COMPONENT_DSI0,
+};
+
+/* no addon modules (scaling, write-back) are ported for MT6897 yet */
+static const struct mtk_addon_scenario_data mt6897_addon_main[ADDON_SCN_NR] = {
+		[NONE] = {
+				.module_num = 0,
+				.hrt_type = HRT_TB_TYPE_GENERAL1,
+			},
+};
+
+static const struct mtk_crtc_path_data mt6897_mtk_main_path_data = {
+	.path[DDP_MAJOR][0] = mt6897_mtk_ddp_main,
+	.path_len[DDP_MAJOR][0] = ARRAY_SIZE(mt6897_mtk_ddp_main),
+	.path_req_hrt[DDP_MAJOR][0] = true,
+	.addon_data = mt6897_addon_main,
+};
+
 static const struct mtk_crtc_path_data mt2701_mtk_main_path_data = {
 	.path[DDP_MAJOR][0] = mt2701_mtk_ddp_main,
 	.path_len[DDP_MAJOR][0] = ARRAY_SIZE(mt2701_mtk_ddp_main),
@@ -3315,6 +3344,16 @@ static const struct mtk_mmsys_driver_data mt6895_mmsys_driver_data = {
 	.bypass_infra_ddr_control = true,
 };
 
+static const struct mtk_mmsys_driver_data mt6897_mmsys_driver_data = {
+	.main_path_data = &mt6897_mtk_main_path_data,
+	.mmsys_id = MMSYS_MT6897,
+	.mode_tb = mt6895_mode_tb,
+	.has_smi_limitation = false,
+	.doze_ctrl_pmic = true,
+	.can_compress_rgb565 = false,
+	.bypass_infra_ddr_control = true,
+};
+
 static const struct mtk_mmsys_driver_data mt6873_mmsys_driver_data = {
 	.main_path_data = &mt6873_mtk_main_path_data,
 	.ext_path_data = &mt6873_mtk_ext_path_data,
@@ -3520,6 +3559,8 @@ static void mtk_drm_get_top_clk(struct mtk_drm_private *priv)
 	pm_runtime_get_sync(dev);
 	if (priv->side_mmsys_dev)
 		pm_runtime_get_sync(priv->side_mmsys_dev);
+	if (priv->ovlsys_dev)
+		pm_runtime_get_sync(priv->ovlsys_dev);
 	for (i = 0; i < priv->top_clk_num; i++) {
 		clk = of_clk_get(node, i);
 
@@ -3566,6 +3607,8 @@ void mtk_drm_top_clk_prepare_enable(struct drm_device *drm)
 	pm_runtime_get_sync(priv->mmsys_dev);
 	if (priv->side_mmsys_dev)
 		pm_runtime_get_sync(priv->side_mmsys_dev);
+	if (priv->ovlsys_dev)
+		pm_runtime_get_sync(priv->ovlsys_dev);
 	for (i = 0; i < priv->top_clk_num; i++) {
 		if (IS_ERR(priv->top_clk[i])) {
 			DDPPR_ERR("%s invalid %d clk\n", __func__, i);
@@ -3622,6 +3665,8 @@ void mtk_drm_top_clk_disable_unprepare(struct drm_device *drm)
 		clk_disable_unprepare(priv->top_clk[i]);
 	}
 
+	if (priv->ovlsys_dev)
+		pm_runtime_put_sync(priv->ovlsys_dev);
 	pm_runtime_put_sync(priv->mmsys_dev);
 	if (priv->side_mmsys_dev)
 		pm_runtime_put_sync(priv->side_mmsys_dev);
@@ -4547,7 +4592,12 @@ static void mtk_drm_init_dummy_table(struct mtk_drm_private *priv)
 		priv->dummy_table_backup = dummy_backup;
 }
 
-/* ============ XAGA display init-stage register dumps ============ */
+/*
+ * ============ XAGA display init-stage register dumps ============
+ * They read MT6895 xaga register blocks at fixed addresses, so they only run
+ * with CONFIG_XAGA_BOARD_QUIRKS; on other SoCs those addresses belong to other
+ * (possibly unpowered) blocks.
+ */
 static void xaga_dump_ovl(const char *tag, void __iomem *base, const char *name)
 {
 	int i;
@@ -4571,6 +4621,9 @@ void xaga_dump_disp(const char *stage)
 	static const u32 obase[3] = { 0x14002000, 0x14003000, 0x14004000 };
 	static const char *oname[3] = { "OVL0", "OVL0_2L", "OVL1_2L" };
 	int i;
+
+	if (!IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS))
+		return;
 
 	mx = ioremap(0x14000000, 0x4000);
 	mu = ioremap(0x14001000, 0x1000);
@@ -4676,8 +4729,12 @@ out:
 
 void xaga_dump_dsi(void)
 {
-	void __iomem *dsi = ioremap(0x14017000, 0x1000);
+	void __iomem *dsi;
 
+	if (!IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS))
+		return;
+
+	dsi = ioremap(0x14017000, 0x1000);
 	if (!dsi)
 		return;
 	pr_err("XAGA-DSI DSI START=0x%08x INTSTA=0x%08x CON=0x%08x MODE=0x%08x TXRX=0x%08x PSCTRL=0x%08x SIZE_CON=0x%08x VM_CMD=0x%08x\n",
@@ -4841,7 +4898,7 @@ static int mtk_drm_kms_init(struct drm_device *drm)
 	mtk_drm_init_dummy_table(private);
 
 	pr_err("XAGA-STAGE kms_init: BEFORE first_enable (LK handoff state)\n");
-	{
+	if (IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS)) {
 		void __iomem *dsc = ioremap(0x14015000, 0x1000);
 		void __iomem *dsi = ioremap(0x14017000, 0x1000);
 
@@ -5654,6 +5711,29 @@ struct disp_iommu_device *disp_get_iommu_dev(void)
 	return &disp_iommu;
 }
 
+/* Device named @id in "pd-names" whose runtime PM holds that power domain */
+static struct device *mtk_drm_get_pd_device(struct device *dev, const char *id)
+{
+	struct platform_device *pd_pdev;
+	struct device_node *np;
+	int index;
+
+	index = of_property_match_string(dev->of_node, "pd-names", id);
+	if (index < 0)
+		return NULL;
+
+	np = of_parse_phandle(dev->of_node, "pd-others", index);
+	if (!np)
+		return NULL;
+
+	pd_pdev = of_find_device_by_node(np);
+	of_node_put(np);
+	if (!pd_pdev)
+		return NULL;
+
+	return &pd_pdev->dev;
+}
+
 static int mtk_drm_get_segment_id(struct platform_device *pdev,
 	struct mtk_drm_private *private)
 {
@@ -5811,6 +5891,25 @@ static int mtk_drm_probe(struct platform_device *pdev)
 SKIP_SIDE_DISP:
 	private->mmsys_dev = dev;
 
+	if (private->data->mmsys_id == MMSYS_MT6897) {
+		/* OVLSYS0 config: third reg range of the mmsys node */
+		mem = platform_get_resource(pdev, IORESOURCE_MEM, 2);
+		if (!mem)
+			return dev_err_probe(dev, -EINVAL,
+					     "no OVLSYS0 config registers\n");
+
+		private->ovlsys0_regs = devm_ioremap_resource(dev, mem);
+		if (IS_ERR(private->ovlsys0_regs))
+			return PTR_ERR(private->ovlsys0_regs);
+		private->ovlsys0_regs_pa = mem->start;
+
+		/* the OVLSYS0 config must stay powered while the pipe runs */
+		private->ovlsys_dev = mtk_drm_get_pd_device(dev, "ovlsys");
+		if (!private->ovlsys_dev)
+			return dev_err_probe(dev, -EPROBE_DEFER,
+					     "no ovlsys power-domain device\n");
+	}
+
 	if (private->data->bypass_infra_ddr_control) {
 		struct device_node *infra_node;
 		struct platform_device *infra_pdev;
@@ -5846,6 +5945,8 @@ SKIP_SIDE_DISP:
 	pm_runtime_enable(dev);
 	if (side_dev)
 		pm_runtime_enable(side_dev);
+	if (private->ovlsys_dev)
+		pm_runtime_enable(private->ovlsys_dev);
 
 	/* Get and enable top clk align to HW */
 	mtk_drm_get_top_clk(private);
@@ -5983,6 +6084,8 @@ SKIP_SIDE_DISP:
 	return 0;
 
 err_pm:
+	if (private->ovlsys_dev)
+		pm_runtime_disable(private->ovlsys_dev);
 	pm_runtime_disable(dev);
 	if (side_dev)
 		pm_runtime_disable(side_dev);
@@ -6015,6 +6118,8 @@ static void mtk_drm_remove(struct platform_device *pdev)
 	drm_dev_put(drm);
 
 	component_master_del(&pdev->dev, &mtk_drm_ops);
+	if (private->ovlsys_dev)
+		pm_runtime_disable(private->ovlsys_dev);
 	pm_runtime_disable(&pdev->dev);
 	if (private->side_mmsys_dev)
 		pm_runtime_disable(private->side_mmsys_dev);
@@ -6125,6 +6230,8 @@ static const struct of_device_id mtk_drm_of_ids[] = {
 	 .data = &mt6983_mmsys_driver_data},
 	{.compatible = "mediatek,mt6895-disp",
 	 .data = &mt6895_mmsys_driver_data},
+	{.compatible = "mediatek,mt6897-disp",
+	 .data = &mt6897_mmsys_driver_data},
 	{.compatible = "mediatek,mt6873-mmsys",
 	 .data = &mt6873_mmsys_driver_data},
 	{.compatible = "mediatek,mt6853-mmsys",

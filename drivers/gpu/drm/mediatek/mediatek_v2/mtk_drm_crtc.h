@@ -703,6 +703,8 @@ struct mtk_drm_crtc {
 	unsigned int dispsys_num;
 	void __iomem *side_config_regs;
 	resource_size_t side_config_regs_pa;
+	void __iomem *ovlsys0_regs;
+	resource_size_t ovlsys0_regs_pa;
 	const struct mtk_mmsys_reg_data *mmsys_reg_data;
 	struct mtk_crtc_ddp_ctx ddp_ctx[DDP_MODE_NR];
 	struct mtk_disp_mutex *mutex[DDP_PATH_NR];

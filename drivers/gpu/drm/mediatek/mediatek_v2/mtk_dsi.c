@@ -382,6 +382,16 @@ static bool dsi_crc_enable = false;
 #endif
 #endif
 
+/* DSI IP generation, newest first; VER_N6 and older use the v1 D-PHY timing */
+enum mtk_dsi_n_version {
+	VER_N12 = 0,
+	VER_N7,
+	VER_N6,
+	VER_N5,
+	VER_N4,
+	VER_N3,
+};
+
 struct mtk_dsi_driver_data {
 	const u32 reg_cmdq0_ofs;
 	const u32 reg_cmdq1_ofs;
@@ -398,6 +408,15 @@ struct mtk_dsi_driver_data {
 	bool need_wait_fifo;
 	bool dsi_buffer;
 	bool dsi_new_trail;
+	/* keep MM_RST_SEL cleared for D-PHY (new DSI reset scheme) */
+	bool new_rst_dsi;
+	enum mtk_dsi_n_version n_version;
+	/* DSI buffer threshold units, 0 means the pre-N4 value of 18 */
+	u32 buffer_unit;
+	u32 sram_unit;
+	/* urgent FIFO thresholds in us, 0 means 11 (low) / 12 (high) */
+	u32 urgent_lo_fifo_us;
+	u32 urgent_hi_fifo_us;
 	u32 max_vfp;
 	unsigned int (*mmclk_by_datarate)(struct mtk_dsi *dsi,
 		struct mtk_drm_crtc *mtk_crtc, unsigned int en);
@@ -645,7 +664,7 @@ static void mtk_dsi_post_cmd(struct mtk_dsi *dsi,
 	}
 }
 
-static void mtk_dsi_dphy_timconfig(struct mtk_dsi *dsi, void *handle)
+static void mtk_dsi_dphy_timconfig_v1(struct mtk_dsi *dsi, void *handle)
 {
 	struct mtk_dsi_phy_timcon *phy_timcon = NULL;
 	u32 lpx = 0, hs_prpr = 0, hs_zero = 0, hs_trail = 0;
@@ -779,6 +798,110 @@ CONFIG_REG:
 		writel(value, dsi->regs + DSI_PHY_TIMECON3);
 }
 
+/* D-PHY timing of the N5/N4 DSI generations (MT6897) */
+static void mtk_dsi_dphy_timconfig_v2(struct mtk_dsi *dsi, void *handle)
+{
+	struct mtk_dsi_phy_timcon *phy_timcon;
+	struct mtk_ddp_comp *comp = &dsi->ddp_comp;
+	u32 lpx, da_hs_prep, da_hs_zero, da_hs_trail, da_hs_exit, da_hs_sync;
+	u32 clk_hs_prep, clk_hs_zero, clk_hs_trail, clk_hs_post, clk_hs_exit;
+	u32 ta_go, ta_get, ta_sure, cont_det = 0;
+	u32 value;
+
+	lpx = (dsi->data_rate * 80) / 8000 + 1;
+	lpx = (lpx % 2) ? lpx + 1 : lpx; /* must be even */
+	da_hs_prep = (dsi->data_rate * 59 + 4000) / 8000 + 1;
+	da_hs_prep = (da_hs_prep % 2) ? da_hs_prep + 1 : da_hs_prep; /* even */
+	da_hs_zero = (dsi->data_rate * 163 + 11000) / 8000 + 1 - da_hs_prep;
+	if (dsi->data_rate < 740)
+		da_hs_trail = (dsi->data_rate * 66 + 44300) / 8000 + 1;
+	else
+		da_hs_trail = (dsi->data_rate * 66 + 42000) / 8000 + 1;
+	da_hs_exit = (dsi->data_rate * 118) / 8000 + 1;
+	/* must be odd */
+	da_hs_exit = (da_hs_exit % 2) ? da_hs_exit + 2 : da_hs_exit + 1;
+
+	clk_hs_prep = (dsi->data_rate * 57) / 8000 + 1;
+	clk_hs_prep = (clk_hs_prep % 2) ? clk_hs_prep + 1 : clk_hs_prep; /* even */
+	clk_hs_zero = (dsi->data_rate * 330) / 8000 + 1 - clk_hs_prep;
+	clk_hs_trail = (dsi->data_rate * 65 + 52000) / 8000 + 1;
+	clk_hs_post = (dsi->data_rate * 65 + 53000) / 8000 + 1;
+	clk_hs_exit = (dsi->data_rate * 118) / 8000 + 1;
+
+	ta_go = 4 * lpx;
+	ta_get = 5 * lpx;
+	ta_sure = 3 * lpx / 2;
+	da_hs_sync = 1;
+
+	if (dsi->ext && dsi->ext->params) {
+		phy_timcon = &dsi->ext->params->phy_timcon;
+
+		lpx = CHK_SWITCH(phy_timcon->lpx, lpx);
+		da_hs_prep = CHK_SWITCH(phy_timcon->hs_prpr, da_hs_prep);
+		da_hs_zero = CHK_SWITCH(phy_timcon->hs_zero, da_hs_zero);
+		da_hs_trail = CHK_SWITCH(phy_timcon->hs_trail, da_hs_trail);
+		ta_get = CHK_SWITCH(phy_timcon->ta_get, ta_get);
+		ta_sure = CHK_SWITCH(phy_timcon->ta_sure, ta_sure);
+		ta_go = CHK_SWITCH(phy_timcon->ta_go, ta_go);
+		da_hs_exit = CHK_SWITCH(phy_timcon->da_hs_exit, da_hs_exit);
+		clk_hs_zero = CHK_SWITCH(phy_timcon->clk_zero, clk_hs_zero);
+		clk_hs_trail = CHK_SWITCH(phy_timcon->clk_trail, clk_hs_trail);
+		da_hs_sync = CHK_SWITCH(phy_timcon->da_hs_sync, da_hs_sync);
+		clk_hs_prep = CHK_SWITCH(phy_timcon->clk_hs_prpr, clk_hs_prep);
+		clk_hs_exit = CHK_SWITCH(phy_timcon->clk_hs_exit, clk_hs_exit);
+		clk_hs_post = CHK_SWITCH(phy_timcon->clk_hs_post, clk_hs_post);
+	}
+
+	dsi->data_phy_cycle = (da_hs_exit + 1) + lpx + da_hs_prep + da_hs_zero + 1;
+
+	value = REG_FLD_VAL(FLD_LPX, lpx)
+		| REG_FLD_VAL(FLD_HS_PREP, da_hs_prep)
+		| REG_FLD_VAL(FLD_HS_ZERO, da_hs_zero)
+		| REG_FLD_VAL(FLD_HS_TRAIL, da_hs_trail);
+	if (handle)
+		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
+			comp->regs_pa + DSI_PHY_TIMECON0, value, ~0);
+	else
+		writel(value, dsi->regs + DSI_PHY_TIMECON0);
+
+	value = REG_FLD_VAL(FLD_TA_GO, ta_go)
+		| REG_FLD_VAL(FLD_TA_SURE, ta_sure)
+		| REG_FLD_VAL(FLD_TA_GET, ta_get)
+		| REG_FLD_VAL(FLD_DA_HS_EXIT, da_hs_exit);
+	if (handle)
+		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
+			comp->regs_pa + DSI_PHY_TIMECON1, value, ~0);
+	else
+		writel(value, dsi->regs + DSI_PHY_TIMECON1);
+
+	value = REG_FLD_VAL(FLD_CONT_DET, cont_det)
+		| REG_FLD_VAL(FLD_DA_HS_SYNC, da_hs_sync)
+		| REG_FLD_VAL(FLD_CLK_HS_ZERO, clk_hs_zero)
+		| REG_FLD_VAL(FLD_CLK_HS_TRAIL, clk_hs_trail);
+	if (handle)
+		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
+			comp->regs_pa + DSI_PHY_TIMECON2, value, ~0);
+	else
+		writel(value, dsi->regs + DSI_PHY_TIMECON2);
+
+	value = REG_FLD_VAL(FLD_CLK_HS_PREP, clk_hs_prep)
+		| REG_FLD_VAL(FLD_CLK_HS_POST, clk_hs_post)
+		| REG_FLD_VAL(FLD_CLK_HS_EXIT, clk_hs_exit);
+	if (handle)
+		cmdq_pkt_write((struct cmdq_pkt *)handle, comp->cmdq_base,
+			comp->regs_pa + DSI_PHY_TIMECON3, value, ~0);
+	else
+		writel(value, dsi->regs + DSI_PHY_TIMECON3);
+}
+
+static void mtk_dsi_dphy_timconfig(struct mtk_dsi *dsi, void *handle)
+{
+	if (dsi->driver_data->n_version <= VER_N6)
+		mtk_dsi_dphy_timconfig_v1(dsi, handle);
+	else
+		mtk_dsi_dphy_timconfig_v2(dsi, handle);
+}
+
 static void mtk_dsi_cphy_timconfig(struct mtk_dsi *dsi, void *handle)
 {
 	struct mtk_drm_private *priv = dsi->ddp_comp.mtk_crtc->base.dev->dev_private;
@@ -831,7 +954,8 @@ static void mtk_dsi_cphy_timconfig(struct mtk_dsi *dsi, void *handle)
 CONFIG_REG:
 	//MIPI_TX_MT6983
 	if (priv->data->mmsys_id == MMSYS_MT6983 ||
-		priv->data->mmsys_id == MMSYS_MT6895) {
+		priv->data->mmsys_id == MMSYS_MT6895 ||
+		priv->data->mmsys_id == MMSYS_MT6897) {
 		lpx = (lpx % 2) ? lpx + 1 : lpx; //lpx must be even
 		hs_prpr = (hs_prpr % 2) ? hs_prpr + 1 : hs_prpr; //hs_prpr must be even
 		hs_prpr = hs_prpr >= 6 ? hs_prpr : 6; //hs_prpr must be more than 6
@@ -940,6 +1064,7 @@ static unsigned int mtk_dsi_default_rate(struct mtk_dsi *dsi)
 	if (priv && priv->data &&
 		(priv->data->mmsys_id == MMSYS_MT6983 ||
 		priv->data->mmsys_id == MMSYS_MT6895 ||
+		priv->data->mmsys_id == MMSYS_MT6897 ||
 		priv->data->mmsys_id == MMSYS_MT6879 ||
 		priv->data->mmsys_id == MMSYS_MT6855) &&
 		(dsi->d_rate != 0)) {
@@ -1172,7 +1297,8 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 	bool need_lock = false;
 #endif
 	DDPDBG("%s+\n", __func__);
-	{
+	/* fixed MT6895 xaga addresses, see xaga_dump_disp() */
+	if (IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS)) {
 		void __iomem *tx = ioremap(0x11f70000, 0x1000);
 
 		pr_err("XAGA-DSI[poweron+] CON=0x%08x START=0x%08x INTSTA=0x%08x INTEN=0x%08x MODE=0x%08x\n",
@@ -1208,6 +1334,10 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 					priv->data->mmsys_id == MMSYS_MT6895) {
 					mtk_mipi_tx_cphy_lane_config_mt6983(dsi->phy, dsi->ext,
 								     !!dsi->slave_dsi);
+				} else if (priv->data->mmsys_id == MMSYS_MT6897) {
+					mtk_mipi_tx_cphy_lane_config_mt6897(dsi->phy,
+						dsi->ext, !!dsi->slave_dsi,
+						dsi->ddp_comp.mtk_crtc);
 				} else {
 					mtk_mipi_tx_cphy_lane_config(dsi->phy, dsi->ext,
 								     !!dsi->slave_dsi);
@@ -1217,6 +1347,10 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 					priv->data->mmsys_id == MMSYS_MT6895) {
 					mtk_mipi_tx_dphy_lane_config_mt6983(dsi->phy, dsi->ext,
 								     !!dsi->slave_dsi);
+				} else if (priv->data->mmsys_id == MMSYS_MT6897) {
+					mtk_mipi_tx_dphy_lane_config_mt6897(dsi->phy,
+						dsi->ext, !!dsi->slave_dsi,
+						dsi->ddp_comp.mtk_crtc);
 				} else {
 					mtk_mipi_tx_dphy_lane_config(dsi->phy, dsi->ext,
 								     !!dsi->slave_dsi);
@@ -1236,7 +1370,7 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 
 		pr_err("XAGA-DSI[poweron] phy_power_on done, data_rate=%d MHz\n",
 		       dsi->data_rate);
-		{
+		if (IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS)) {
 			void __iomem *tx = ioremap(0x11f70000, 0x1000);
 
 			pr_err("XAGA-MIPITX[after-phy] PLL_CON0=0x%08x PLL_CON1=0x%08x PLL_CON4=0x%08x LANE_CON=0x%08x VOLTAGE_SEL=0x%08x\n",
@@ -1335,7 +1469,8 @@ static void mtk_dsi_clk_hs_mode(struct mtk_dsi *dsi, bool enter)
 
 	//MIPI_TX_MT6983
 	if (priv->data->mmsys_id == MMSYS_MT6983 ||
-		priv->data->mmsys_id == MMSYS_MT6895) {
+		priv->data->mmsys_id == MMSYS_MT6895 ||
+		priv->data->mmsys_id == MMSYS_MT6897) {
 		if (dsi->ext && dsi->ext->params->is_cphy)
 			writel(0xAA, dsi->regs + DSI_PHY_LCPAT);
 		else
@@ -1615,6 +1750,10 @@ static void mtk_dsi_tx_buf_rw(struct mtk_dsi *dsi)
 	struct mtk_drm_crtc *mtk_crtc = dsi->ddp_comp.mtk_crtc;
 	u32 dsi_buf_bpp = mtk_get_dsi_buf_bpp(dsi);
 	u32 every_line = 1;
+	u32 buffer_unit = dsi->driver_data->buffer_unit ?: 18;
+	u32 sram_unit = dsi->driver_data->sram_unit ?: 18;
+	u32 urgent_lo_us = dsi->driver_data->urgent_lo_fifo_us ?: 11;
+	u32 urgent_hi_us = dsi->driver_data->urgent_hi_fifo_us ?: 12;
 
 	if (!dsi->is_slave) {
 		width = mtk_dsi_get_virtual_width(dsi, dsi->encoder.crtc);
@@ -1671,9 +1810,10 @@ static void mtk_dsi_tx_buf_rw(struct mtk_dsi *dsi)
 
 	if (mtk_crtc_is_frame_trigger_mode(&mtk_crtc->base)) {
 		if (dsi->ext->params->is_cphy) {
-			tmp = 25 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
+			tmp = 25 * dsi->data_rate * 2 * dsi->lanes / 7 /
+			      buffer_unit;
 		} else {
-			tmp = 25 * dsi->data_rate * dsi->lanes / 8 / 18;
+			tmp = 25 * dsi->data_rate * dsi->lanes / 8 / buffer_unit;
 		}
 	}
 
@@ -1690,32 +1830,44 @@ static void mtk_dsi_tx_buf_rw(struct mtk_dsi *dsi)
 		mtk_dsi_mask(dsi, DSI_BUF_CON1, 0x7fff, tmp);
 	}
 
-	mtk_dsi_mask(dsi, DSI_DEBUG_SEL, MM_RST_SEL, MM_RST_SEL);
+	if (dsi->driver_data->new_rst_dsi && !dsi->ext->params->is_cphy)
+		mtk_dsi_mask(dsi, DSI_DEBUG_SEL, MM_RST_SEL, 0);
+	else
+		mtk_dsi_mask(dsi, DSI_DEBUG_SEL, MM_RST_SEL, MM_RST_SEL);
 
 	/* enable ultra signal between SOF to VACT */
 	mtk_dsi_mask(dsi, DSI_RESERVED, DSI_VDE_BLOCK_ULTRA, 0);
 
-	fill_rate = mmsys_clk * 3 / 18;
-	tmp = readl(dsi->regs + DSI_BUF_CON1) >> 16;
+	fill_rate = mmsys_clk * 3 / buffer_unit;
+	tmp = (readl(dsi->regs + DSI_BUF_CON1) >> 16) * sram_unit / buffer_unit;
 
 	if (dsi->ext->params->is_cphy) {
-		sodi_hi = tmp - (12 * (fill_rate - dsi->data_rate * 2 * dsi->lanes / 7 / 18) / 10);
-		sodi_lo = (23 + 5) * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
-		preultra_hi = 26 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
-		preultra_lo = 25 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
-		ultra_hi = 25 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
-		ultra_lo = 23 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
-		urgent_hi = 12 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
-		urgent_lo = 11 * dsi->data_rate * 2 * dsi->lanes / 7 / 18;
+		sodi_hi = tmp - (12 * (fill_rate - dsi->data_rate * 2 * dsi->lanes /
+				       7 / buffer_unit) / 10);
+		sodi_lo = (23 + 5) * dsi->data_rate * 2 * dsi->lanes / 7 /
+			  buffer_unit;
+		preultra_hi = 26 * dsi->data_rate * 2 * dsi->lanes / 7 /
+			      buffer_unit;
+		preultra_lo = 25 * dsi->data_rate * 2 * dsi->lanes / 7 /
+			      buffer_unit;
+		ultra_hi = 25 * dsi->data_rate * 2 * dsi->lanes / 7 / buffer_unit;
+		ultra_lo = 23 * dsi->data_rate * 2 * dsi->lanes / 7 / buffer_unit;
+		urgent_hi = urgent_hi_us * dsi->data_rate * 2 * dsi->lanes / 7 /
+			    buffer_unit;
+		urgent_lo = urgent_lo_us * dsi->data_rate * 2 * dsi->lanes / 7 /
+			    buffer_unit;
 	} else {
-		sodi_hi = tmp - (12 * (fill_rate - dsi->data_rate * dsi->lanes / 8 / 18) / 10);
-		sodi_lo = (23 + 5) * dsi->data_rate * dsi->lanes / 8 / 18;
-		preultra_hi = 26 * dsi->data_rate * dsi->lanes / 8 / 18;
-		preultra_lo = 25 * dsi->data_rate * dsi->lanes / 8 / 18;
-		ultra_hi = 25 * dsi->data_rate * dsi->lanes / 8 / 18;
-		ultra_lo = 23 * dsi->data_rate * dsi->lanes / 8 / 18;
-		urgent_hi = 12 * dsi->data_rate * dsi->lanes / 8 / 18;
-		urgent_lo = 11 * dsi->data_rate * dsi->lanes / 8 / 18;
+		sodi_hi = tmp - (12 * (fill_rate - dsi->data_rate * dsi->lanes /
+				       8 / buffer_unit) / 10);
+		sodi_lo = (23 + 5) * dsi->data_rate * dsi->lanes / 8 / buffer_unit;
+		preultra_hi = 26 * dsi->data_rate * dsi->lanes / 8 / buffer_unit;
+		preultra_lo = 25 * dsi->data_rate * dsi->lanes / 8 / buffer_unit;
+		ultra_hi = 25 * dsi->data_rate * dsi->lanes / 8 / buffer_unit;
+		ultra_lo = 23 * dsi->data_rate * dsi->lanes / 8 / buffer_unit;
+		urgent_hi = urgent_hi_us * dsi->data_rate * dsi->lanes / 8 /
+			    buffer_unit;
+		urgent_lo = urgent_lo_us * dsi->data_rate * dsi->lanes / 8 /
+			    buffer_unit;
 	}
 
 	writel((sodi_hi & 0xfffff), dsi->regs + DSI_BUF_SODI_HIGH);
@@ -1981,6 +2133,7 @@ static u16 mtk_get_gpr(struct mtk_ddp_comp *comp, struct cmdq_pkt *handle)
 	case MMSYS_MT6983:
 	case MMSYS_MT6879:
 	case MMSYS_MT6895:
+	case MMSYS_MT6897:
 	case MMSYS_MT6855:
 		if (handle->cl == (void *)client)
 			return ((drm_crtc_index(crtc) == 0) ? CMDQ_GPR_R03 : CMDQ_GPR_R05);
@@ -4116,7 +4269,7 @@ static void mtk_dsi_ddp_prepare(struct mtk_ddp_comp *comp)
 		pr_err("XAGA-DSI[ddp_prepare] HSA=0x%08x HBP=0x%08x HFP=0x%08x HSTX_CKL=0x%08x\n",
 		       readl(r + DSI_HSA_WC), readl(r + DSI_HBP_WC),
 		       readl(r + DSI_HFP_WC), readl(r + DSI_HSTX_CKL_WC));
-		{
+		if (IS_ENABLED(CONFIG_XAGA_BOARD_QUIRKS)) {
 			void __iomem *rr = ioremap(0x14006000, 0x1000);
 			void __iomem *rr1 = ioremap(0x1401c000, 0x1000);
 			void __iomem *or[3];
@@ -4298,8 +4451,10 @@ static void mtk_dsi_config_trigger(struct mtk_ddp_comp *comp,
 				}
 			}
 		}
-		cmdq_pkt_write(handle, comp->cmdq_base,
-			comp->mtk_crtc->config_regs_pa + 0xF0, 0x1, 0x1);
+		/* 0xF0 of the MT6897 DISPSYS0 config is not this bypass bit */
+		if (mtk_get_mmsys_id(&comp->mtk_crtc->base) != MMSYS_MT6897)
+			cmdq_pkt_write(handle, comp->cmdq_base,
+				comp->mtk_crtc->config_regs_pa + 0xF0, 0x1, 0x1);
 
 		cmdq_pkt_write(handle, comp->cmdq_base,
 			       comp->regs_pa + dsi->driver_data->reg_cmdq0_ofs,
@@ -8582,6 +8737,12 @@ static const struct mtk_dsi_driver_data mt6897_dsi_driver_data = {
 	.need_wait_fifo = false,
 	.dsi_buffer = true,
 	.dsi_new_trail = true,
+	.new_rst_dsi = true,
+	.n_version = VER_N4,
+	.buffer_unit = 32,
+	.sram_unit = 18,
+	.urgent_lo_fifo_us = 14,
+	.urgent_hi_fifo_us = 15,
 	.max_vfp = 0x7ffe,
 	.mmclk_by_datarate = mtk_dsi_set_mmclk_by_datarate_V2,
 };

@@ -98,6 +98,8 @@ struct mtk_drm_private {
 	struct device *dma_dev;
 	struct device *mmsys_dev;
 	struct device *side_mmsys_dev;
+	/* holds the OVLSYS0 power domain on OVLSYS-split SoCs (MT6897) */
+	struct device *ovlsys_dev;
 
 	struct drm_crtc *crtc[MAX_CRTC];
 	unsigned int num_pipes;
@@ -116,6 +118,8 @@ struct mtk_drm_private {
 	resource_size_t config_regs_pa;
 	void __iomem *side_config_regs;
 	resource_size_t side_config_regs_pa;
+	void __iomem *ovlsys0_regs;
+	resource_size_t ovlsys0_regs_pa;
 	void __iomem *infra_regs;
 	resource_size_t infra_regs_pa;
 	const struct mtk_mmsys_reg_data *reg_data;

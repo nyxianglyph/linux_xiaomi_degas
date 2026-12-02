@@ -804,6 +804,166 @@ int mtk_mipi_tx_dphy_lane_config(struct phy *phy,
 	return 0;
 }
 
+/*
+ * MT6897 moved the DSI lane/trio select from MIPITX into the DISPSYS0 config
+ * block (DSI_SEL_CONFIG_0); MIPITX PHY_SEL0 only keeps the CPHY enable and the
+ * LPRX lane select.
+ */
+#define MT6897_DSI_SEL_CONFIG_0_LSB		0x0170
+	#define MT6897_FLD_DPHY_LANE3_SEL	(0xf << 12)
+	#define MT6897_FLD_DPHY_LANE2_SEL	(0xf << 8)
+	#define MT6897_FLD_DPHY_LANE1_SEL	(0xf << 4)
+	#define MT6897_FLD_DPHY_LANE0_SEL	(0xf << 0)
+#define MT6897_DSI_SEL_CONFIG_0_MSB		0x0174
+	#define MT6897_FLD_CPHY_TRIO2_SEL	(0x7 << 12)
+	#define MT6897_FLD_CPHY_TRIO1_SEL	(0x7 << 8)
+	#define MT6897_FLD_CPHY_TRIO0_SEL	(0x7 << 4)
+	#define MT6897_FLD_CPHY_EN		(0x1 << 0)
+#define MT6897_MIPITX_PHY_SEL0			0x0040
+	#define MT6897_FLD_MIPI_TX_CPHY_EN	(0x1 << 0)
+	#define MT6897_FLD_MIPI_TX_LPRX0_LN_SEL	(0x7 << 4)
+	#define MT6897_FLD_MIPI_TX_LPRX1_LN_SEL	(0x7 << 8)
+	#define MT6897_FLD_MIPI_TX_LPRX0_CPHY_SEL (0x3 << 16)
+	#define MT6897_FLD_MIPI_TX_LPRX1_CPHY_SEL (0x3 << 20)
+
+static void mtk_mmsys_update_bits(struct mtk_drm_crtc *mtk_crtc, u32 offset,
+				  u32 mask, u32 data)
+{
+	u32 temp = readl(mtk_crtc->config_regs + offset);
+
+	writel((temp & ~mask) | (data & mask), mtk_crtc->config_regs + offset);
+}
+
+int mtk_mipi_tx_dphy_lane_config_mt6897(struct phy *phy,
+					struct mtk_panel_ext *mtk_panel,
+					bool is_master,
+					struct mtk_drm_crtc *mtk_crtc)
+{
+	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(phy);
+	struct mtk_panel_params *params = mtk_panel->params;
+	enum MIPITX_PHY_LANE_SWAP *swap_base;
+	int j;
+
+	if (!params->lane_swap_en) {
+		writel(0x0, mtk_crtc->config_regs + MT6897_DSI_SEL_CONFIG_0_MSB);
+		writel(0x00a43210,
+		       mtk_crtc->config_regs + MT6897_DSI_SEL_CONFIG_0_LSB);
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_CK_CKMODE_EN_MT6983,
+					0x1, 0x1);
+		mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+					MT6897_FLD_MIPI_TX_LPRX0_LN_SEL, 0x0 << 4);
+		mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+					MT6897_FLD_MIPI_TX_LPRX1_LN_SEL, 0x5 << 8);
+		return 0;
+	}
+
+	/* dual port lane swap is not supported */
+	swap_base = params->lane_swap[is_master ? MIPITX_PHY_PORT_0 :
+				      MIPITX_PHY_PORT_1];
+
+	for (j = MIPITX_PHY_LANE_0; j < MIPITX_PHY_LANE_CK; j++) {
+		if (swap_base[j] == MIPITX_PHY_LANE_CK)
+			break;
+	}
+	switch (j) {
+	case MIPITX_PHY_LANE_0:
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_D0_CKMODE_EN_MT6983,
+					0x1, 0x1);
+		break;
+	case MIPITX_PHY_LANE_1:
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_D1_CKMODE_EN_MT6983,
+					0x1, 0x1);
+		break;
+	case MIPITX_PHY_LANE_2:
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_D2_CKMODE_EN_MT6983,
+					0x1, 0x1);
+		break;
+	case MIPITX_PHY_LANE_3:
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_D3_CKMODE_EN_MT6983,
+					0x1, 0x1);
+		break;
+	default:
+		mtk_mipi_tx_update_bits(mipi_tx, MIPITX_CK_CKMODE_EN_MT6983,
+					0x1, 0x1);
+		break;
+	}
+
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_LSB,
+			      MT6897_FLD_DPHY_LANE0_SEL,
+			      swap_base[MIPITX_PHY_LANE_0]);
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_LSB,
+			      MT6897_FLD_DPHY_LANE1_SEL,
+			      swap_base[MIPITX_PHY_LANE_1] << 4);
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_LSB,
+			      MT6897_FLD_DPHY_LANE2_SEL,
+			      swap_base[MIPITX_PHY_LANE_2] << 8);
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_LSB,
+			      MT6897_FLD_DPHY_LANE3_SEL,
+			      swap_base[MIPITX_PHY_LANE_3] << 12);
+
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_MSB,
+			      MT6897_FLD_CPHY_EN, 0x0);
+	mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+				MT6897_FLD_MIPI_TX_CPHY_EN, 0x0);
+
+	mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+				MT6897_FLD_MIPI_TX_LPRX0_LN_SEL,
+				swap_base[MIPITX_PHY_LANE_RX] << 4);
+	mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+				MT6897_FLD_MIPI_TX_LPRX1_LN_SEL, 0x5 << 8);
+
+	return 0;
+}
+
+int mtk_mipi_tx_cphy_lane_config_mt6897(struct phy *phy,
+					struct mtk_panel_ext *mtk_panel,
+					bool is_master,
+					struct mtk_drm_crtc *mtk_crtc)
+{
+	struct mtk_mipi_tx *mipi_tx = phy_get_drvdata(phy);
+	struct mtk_panel_params *params = mtk_panel->params;
+	enum MIPITX_PHY_LANE_SWAP *swap_base;
+
+	if (!params->lane_swap_en) {
+		writel(0x00062101,
+		       mtk_crtc->config_regs + MT6897_DSI_SEL_CONFIG_0_MSB);
+		writel(0x0, mtk_crtc->config_regs + MT6897_DSI_SEL_CONFIG_0_LSB);
+		mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+					MT6897_FLD_MIPI_TX_CPHY_EN, 0x1);
+		mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+					MT6897_FLD_MIPI_TX_LPRX0_CPHY_SEL, 0x0);
+		mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+					MT6897_FLD_MIPI_TX_LPRX1_CPHY_SEL,
+					0x3 << 20);
+		return 0;
+	}
+
+	/* dual port lane swap is not supported */
+	swap_base = params->lane_swap[MIPITX_PHY_PORT_0];
+
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_MSB,
+			      MT6897_FLD_CPHY_EN, 0x1);
+	mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+				MT6897_FLD_MIPI_TX_CPHY_EN, 0x1);
+
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_MSB,
+			      MT6897_FLD_CPHY_TRIO0_SEL,
+			      swap_base[MIPITX_PHY_LANE_0] << 4);
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_MSB,
+			      MT6897_FLD_CPHY_TRIO1_SEL,
+			      swap_base[MIPITX_PHY_LANE_1] << 8);
+	mtk_mmsys_update_bits(mtk_crtc, MT6897_DSI_SEL_CONFIG_0_MSB,
+			      MT6897_FLD_CPHY_TRIO2_SEL,
+			      swap_base[MIPITX_PHY_LANE_2] << 12);
+
+	mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+				MT6897_FLD_MIPI_TX_LPRX0_CPHY_SEL, 0x0);
+	mtk_mipi_tx_update_bits(mipi_tx, MT6897_MIPITX_PHY_SEL0,
+				MT6897_FLD_MIPI_TX_LPRX1_CPHY_SEL, 0x3 << 20);
+
+	return 0;
+}
+
 int mtk_mipi_tx_dphy_lane_config_mt6983(struct phy *phy,
 				 struct mtk_panel_ext *mtk_panel,
 				 bool is_master)

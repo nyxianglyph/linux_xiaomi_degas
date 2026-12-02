@@ -122,6 +122,18 @@ struct drm_mtk_ccorr_caps drm_ccorr_caps;
 #define DISP_REG_CONFIG_MMSYS_GCE_EVENT_SEL 0x308
 #define DISP_REG_CONFIG_BYPASS_MUX_SHADOW 0xf00
 
+#ifndef DRM_CMDQ_DISABLE
+/*
+ * MT6897: enable the GCE event lines of DISPSYS0 and OVLSYS0. The mux shadow
+ * bypass of both blocks is set per link in mtk_ddp_add_comp_to_path().
+ */
+static void mtk_crtc_init_gce_event_mt6897(struct mtk_drm_crtc *mtk_crtc)
+{
+	writel(0x3, mtk_crtc->config_regs + DISP_REG_CONFIG_MMSYS_GCE_EVENT_SEL);
+	writel(0x3, mtk_crtc->ovlsys0_regs + DISP_REG_CONFIG_MMSYS_GCE_EVENT_SEL);
+}
+#endif
+
 #define DISP_MUTEX0_EN 0xA0
 #define DISP_MUTEX0_CTL 0xAc
 #define DISP_MUTEX0_MOD0 0xB0
@@ -4177,6 +4189,7 @@ void mtk_crtc_enable_iommu_runtime(struct mtk_drm_crtc *mtk_crtc,
 		if (priv->data->mmsys_id == MMSYS_MT6983 ||
 			priv->data->mmsys_id == MMSYS_MT6879 ||
 			priv->data->mmsys_id == MMSYS_MT6895 ||
+			priv->data->mmsys_id == MMSYS_MT6897 ||
 			priv->data->mmsys_id == MMSYS_MT6855) {
 			/*set smi_larb_sec_con reg as 1*/
 			mtk_crtc_exec_atf_prebuilt_instr(mtk_crtc, handle);
@@ -5208,6 +5221,9 @@ static void mtk_crtc_addon_connector_disconnect(struct drm_crtc *crtc,
 		case MMSYS_MT6895:
 			mtk_ddp_remove_dsc_prim_MT6895(mtk_crtc, handle);
 			break;
+		case MMSYS_MT6897:
+			mtk_ddp_remove_dsc_prim_MT6897(mtk_crtc, handle);
+			break;
 		case MMSYS_MT6873:
 			mtk_ddp_remove_dsc_prim_MT6873(mtk_crtc, handle);
 			break;
@@ -5308,6 +5324,9 @@ static void mtk_crtc_addon_connector_connect(struct drm_crtc *crtc,
 			break;
 		case MMSYS_MT6895:
 			mtk_ddp_insert_dsc_prim_MT6895(mtk_crtc, handle);
+			break;
+		case MMSYS_MT6897:
+			mtk_ddp_insert_dsc_prim_MT6897(mtk_crtc, handle);
 			break;
 		case MMSYS_MT6853:
 			mtk_ddp_insert_dsc_prim_MT6853(mtk_crtc, handle);
@@ -5796,7 +5815,9 @@ void mtk_crtc_config_default_path(struct mtk_drm_crtc *mtk_crtc)
 	xaga_dump_disp("before_path_config");
 
 #ifndef DRM_CMDQ_DISABLE
-	if (priv->data->mmsys_id == MMSYS_MT6983 ||
+	if (priv->data->mmsys_id == MMSYS_MT6897)
+		mtk_crtc_init_gce_event_mt6897(mtk_crtc);
+	else if (priv->data->mmsys_id == MMSYS_MT6983 ||
 		priv->data->mmsys_id == MMSYS_MT6879 ||
 		priv->data->mmsys_id == MMSYS_MT6895 ||
 		priv->data->mmsys_id == MMSYS_MT6855) {
@@ -6062,6 +6083,7 @@ void mtk_crtc_prepare_instr(struct drm_crtc *crtc)
 	if (priv->data->mmsys_id == MMSYS_MT6983 ||
 		priv->data->mmsys_id == MMSYS_MT6879 ||
 		priv->data->mmsys_id == MMSYS_MT6895 ||
+		priv->data->mmsys_id == MMSYS_MT6897 ||
 		priv->data->mmsys_id == MMSYS_MT6855) {
 		handle = cmdq_pkt_create(mtk_crtc->gce_obj.client[CLIENT_CFG]);
 		mtk_crtc_exec_atf_prebuilt_instr(mtk_crtc, handle);
@@ -6562,7 +6584,9 @@ void mtk_crtc_first_enable_ddp_config(struct mtk_drm_crtc *mtk_crtc)
 			__get_golden_setting_context(mtk_crtc);
 
 #ifndef DRM_CMDQ_DISABLE
-	if (priv->data->mmsys_id == MMSYS_MT6983 ||
+	if (priv->data->mmsys_id == MMSYS_MT6897)
+		mtk_crtc_init_gce_event_mt6897(mtk_crtc);
+	else if (priv->data->mmsys_id == MMSYS_MT6983 ||
 		priv->data->mmsys_id == MMSYS_MT6879 ||
 		priv->data->mmsys_id == MMSYS_MT6895 ||
 		priv->data->mmsys_id == MMSYS_MT6855) {
@@ -10236,6 +10260,8 @@ int mtk_drm_crtc_create(struct drm_device *drm_dev,
 	mtk_crtc->dispsys_num = priv->dispsys_num;
 	mtk_crtc->side_config_regs = priv->side_config_regs;
 	mtk_crtc->side_config_regs_pa = priv->side_config_regs_pa;
+	mtk_crtc->ovlsys0_regs = priv->ovlsys0_regs;
+	mtk_crtc->ovlsys0_regs_pa = priv->ovlsys0_regs_pa;
 	mtk_crtc->mmsys_reg_data = priv->reg_data;
 	mtk_crtc->path_data = path_data;
 	mtk_crtc->is_dual_pipe = false;

@@ -1023,7 +1023,7 @@
 #define MT6895_MUTEX_EOF_DSI1 (MT6895_MUTEX_SOF_DSI1 << 6)
 #define MT6895_MUTEX_EOF_DPI1 (MT6895_MUTEX_SOF_DPI1 << 6)
 
-/* MT6897 DISPSYS mutex domain; the OVLSYS mutex domain is not modelled */
+/* MT6897 DISPSYS mutex domain (first register range of the mutex node) */
 #define MT6897_DISP_MUTEX0_MOD0 0x30
 #define MT6897_DISP_MUTEX0_SOF 0x2C
 
@@ -1079,6 +1079,55 @@
 #define MT6897_MUTEX_EOF_DPI0 (MT6897_MUTEX_SOF_DPI0 << 6)
 #define MT6897_MUTEX_EOF_DSI1 (MT6897_MUTEX_SOF_DSI1 << 6)
 #define MT6897_MUTEX_EOF_DPI1 (MT6897_MUTEX_SOF_DPI1 << 6)
+
+/* MT6897 OVLSYS0 mutex domain (third register range of the mutex node) */
+#define MT6897_MUTEX_MOD0_OVL0_2L BIT(0)
+#define MT6897_MUTEX_MOD0_OVL1_2L BIT(1)
+#define MT6897_MUTEX_MOD0_OVL2_2L BIT(2)
+#define MT6897_MUTEX_MOD0_OVL3_2L BIT(3)
+#define MT6897_MUTEX_MOD0_OVLSYS_DLO_ASYNC3 BIT(15)
+
+#define MT6897_MUTEX_OVLSYS_SOF_DSI0 1
+#define MT6897_MUTEX_OVLSYS_SOF_DSI1 2
+#define MT6897_MUTEX_OVLSYS_SOF_DPI0 3
+#define MT6897_MUTEX_OVLSYS_SOF_DPI1 4
+#define MT6897_MUTEX_OVLSYS_EOF_DSI0 (MT6897_MUTEX_OVLSYS_SOF_DSI0 << 6)
+#define MT6897_MUTEX_OVLSYS_EOF_DSI1 (MT6897_MUTEX_OVLSYS_SOF_DSI1 << 6)
+#define MT6897_MUTEX_OVLSYS_EOF_DPI0 (MT6897_MUTEX_OVLSYS_SOF_DPI0 << 6)
+#define MT6897_MUTEX_OVLSYS_EOF_DPI1 (MT6897_MUTEX_OVLSYS_SOF_DPI1 << 6)
+
+/* dispsys_map value of a component in OVLSYS0 (DISPSYS0 is 0, DISPSYS1 is 1) */
+#define OVLSYS0 2
+
+/* MT6897 crossbar routing; the same bits make the MT6985 OVLSYS split pipe */
+#define MT6897_BYPASS_MUX_SHADOW_EN			0xff0001
+
+/* OVLSYS0 config */
+#define MT6897_OVLSYS_BYPASS_MUX_SHADOW			0xf00
+#define MT6897_OVLSYS_OVL_CON				0xf08
+	#define MT6897_DISP_OVL0_2L_TO_BLEND_CROSSBAR0		BIT(0)
+#define MT6897_OVL_BLEND_CROSSBAR0_MOUT_EN		0xf38
+	#define MT6897_DISP_OVL0_2L_TO_DLO_RELAY3		BIT(0)
+
+/* DISPSYS0 config */
+#define MT6897_DISPSYS_BYPASS_MUX_SHADOW		0xc30
+#define MT6897_COMP_OUT_CROSSBAR1_MOUT_EN		0xea4
+	#define MT6897_DISP_DSC_0_TO_MERGE_OUT_CROSSBAR0	BIT(0)
+#define MT6897_COMP_OUT_CROSSBAR3_MOUT_EN		0xeac
+	#define MT6897_DISP_PANEL_COMP_OUT_CROSSBAR3_TO_MERGE_OUT_CROSSBAR0 BIT(0)
+#define MT6897_MERGE_OUT_CROSSBAR0_MOUT_EN		0xf0c
+	#define MT6897_DISP_COMP_OUT_CROSSBAR0_TO_DSI0		BIT(0)
+#define MT6897_PANEL_COMP_OUT_CROSSBAR1_MOUT_EN		0xf4c
+	#define MT6897_DISP_PQ_OUT_CROSSBAR1_TO_DSC_0		BIT(1)
+	#define MT6897_DISP_PQ_OUT_CROSSBAR1_TO_COMP_OUT_CROSSBAR3 BIT(3)
+#define MT6897_PANEL_COMP_OUT_CROSSBAR1_SEL_IN		0xf60
+	#define MT6897_DISP_PANEL_COMP_OUT_CROSSBAR1_SEL_IN	0x1
+#define MT6897_PANEL_COMP_OUT_CROSSBAR3_SEL_IN		0xf68
+	#define MT6897_DISP_PANEL_COMP_OUT_CROSSBAR3_SEL_IN	0x1
+#define MT6897_PQ_IN_CROSSBAR0_MOUT_EN			0xf74
+	#define MT6897_DISP_DLI_RELAY0_TO_PQ_OUT_CROSSBAR3	BIT(2)
+#define MT6897_PQ_OUT_CROSSBAR3_MOUT_EN			0xfa4
+	#define MT6897_DISP_PQ_IN_CROSSBAR2_TO_PANEL_COMP_OUT_CROSSBAR1 BIT(1)
 
 #define DISP_REG_CONFIG_MMSYS_CG_CON0_MT6895 0x100
 #define DISP_REG_CONFIG_MMSYS_CG_CON1_MT6895 0x110
@@ -2586,8 +2635,21 @@ static const unsigned int mt6897_mutex_mod[DDP_COMPONENT_ID_MAX] = {
 	[DDP_COMPONENT_Y2R0] = MT6897_MUTEX_MOD1_DISP_Y2R0,
 };
 
+static const unsigned int mt6897_ovlsys_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+	[DDP_COMPONENT_OVL0_2L] = MT6897_MUTEX_MOD0_OVL0_2L,
+	[DDP_COMPONENT_OVL1_2L] = MT6897_MUTEX_MOD0_OVL1_2L,
+	[DDP_COMPONENT_OVL2_2L] = MT6897_MUTEX_MOD0_OVL2_2L,
+	[DDP_COMPONENT_OVL3_2L] = MT6897_MUTEX_MOD0_OVL3_2L,
+	[DDP_COMPONENT_OVLSYS_DLO_ASYNC3] = MT6897_MUTEX_MOD0_OVLSYS_DLO_ASYNC3,
+};
+
 static const unsigned int mt6897_dispsys_map[DDP_COMPONENT_ID_MAX] = {
-/* DISPSYS0/DISPSYS1; the OVLSYS0/1 entries need ovlsys support */
+/* DISPSYS0/DISPSYS1/OVLSYS0 */
+		[DDP_COMPONENT_OVL0_2L] = OVLSYS0,
+		[DDP_COMPONENT_OVL1_2L] = OVLSYS0,
+		[DDP_COMPONENT_OVL2_2L] = OVLSYS0,
+		[DDP_COMPONENT_OVL3_2L] = OVLSYS0,
+		[DDP_COMPONENT_OVLSYS_DLO_ASYNC3] = OVLSYS0,
 		[DDP_COMPONENT_AAL0] = 0,
 		[DDP_COMPONENT_AAL1] = 1,
 		[DDP_COMPONENT_C3D0] = 0,
@@ -2822,6 +2884,18 @@ static const unsigned int mt6897_mutex_sof[DDP_MUTEX_SOF_MAX] = {
 			MT6897_MUTEX_SOF_DPI1 | MT6897_MUTEX_EOF_DPI1,
 };
 
+static const unsigned int mt6897_mutex_ovlsys_sof[DDP_MUTEX_SOF_MAX] = {
+		[DDP_MUTEX_SOF_SINGLE_MODE] = MT6897_MUTEX_SOF_SINGLE_MODE,
+		[DDP_MUTEX_SOF_DSI0] =
+			MT6897_MUTEX_OVLSYS_SOF_DSI0 | MT6897_MUTEX_OVLSYS_EOF_DSI0,
+		[DDP_MUTEX_SOF_DSI1] =
+			MT6897_MUTEX_OVLSYS_SOF_DSI1 | MT6897_MUTEX_OVLSYS_EOF_DSI1,
+		[DDP_MUTEX_SOF_DPI0] =
+			MT6897_MUTEX_OVLSYS_SOF_DPI0 | MT6897_MUTEX_OVLSYS_EOF_DPI0,
+		[DDP_MUTEX_SOF_DPI1] =
+			MT6897_MUTEX_OVLSYS_SOF_DPI1 | MT6897_MUTEX_OVLSYS_EOF_DPI1,
+};
+
 static const unsigned int mt6873_mutex_sof[DDP_MUTEX_SOF_MAX] = {
 		[DDP_MUTEX_SOF_SINGLE_MODE] = MT6873_MUTEX_SOF_SINGLE_MODE,
 		[DDP_MUTEX_SOF_DSI0] =
@@ -2907,7 +2981,9 @@ static const struct mtk_disp_ddp_data mt6895_ddp_driver_data = {
 
 static const struct mtk_disp_ddp_data mt6897_ddp_driver_data = {
 	.mutex_mod = mt6897_mutex_mod,
+	.mutex_ovlsys_mod = mt6897_ovlsys_mutex_mod,
 	.mutex_sof = mt6897_mutex_sof,
+	.mutex_ovlsys_sof = mt6897_mutex_ovlsys_sof,
 	.mutex_mod_reg = MT6897_DISP_MUTEX0_MOD0,
 	.mutex_sof_reg = MT6897_DISP_MUTEX0_SOF,
 	.dispsys_map = mt6897_dispsys_map,
@@ -2994,6 +3070,10 @@ const struct mtk_mmsys_reg_data mt6895_mmsys_reg_data = {
 	// To-Do
 	.rdma0_sout_sel_in = MT6895_DISP_RDMA0_SEL_IN,
 	.dispsys_map = mt6895_dispsys_map,
+};
+
+const struct mtk_mmsys_reg_data mt6897_mmsys_reg_data = {
+	.dispsys_map = mt6897_dispsys_map,
 };
 
 const struct mtk_mmsys_reg_data mt6873_mmsys_reg_data = {
@@ -9862,6 +9942,114 @@ void mtk_disp_ultra_offset(void __iomem *config_regs,
 	}
 }
 
+static int mtk_ddp_ovl_con_MT6897(enum mtk_ddp_comp_id cur,
+				  enum mtk_ddp_comp_id next, unsigned int *addr)
+{
+	*addr = MT6897_OVLSYS_OVL_CON;
+
+	/* OVL0_2L output to the blend crossbar (no OVL cascade) */
+	if (cur == DDP_COMPONENT_OVL0_2L &&
+	    next == DDP_COMPONENT_OVLSYS_DLO_ASYNC3)
+		return MT6897_DISP_OVL0_2L_TO_BLEND_CROSSBAR0;
+
+	return -1;
+}
+
+static int mtk_ddp_mout_en_MT6897(enum mtk_ddp_comp_id cur,
+				  enum mtk_ddp_comp_id next, unsigned int *addr)
+{
+	if (cur == DDP_COMPONENT_OVL0_2L &&
+	    next == DDP_COMPONENT_OVLSYS_DLO_ASYNC3) {
+		*addr = MT6897_OVL_BLEND_CROSSBAR0_MOUT_EN;
+		return MT6897_DISP_OVL0_2L_TO_DLO_RELAY3;
+	} else if (cur == DDP_COMPONENT_PQ0_IN_CB0 &&
+		   next == DDP_COMPONENT_PQ0_OUT_CB3) {
+		*addr = MT6897_PQ_IN_CROSSBAR0_MOUT_EN;
+		return MT6897_DISP_DLI_RELAY0_TO_PQ_OUT_CROSSBAR3;
+	} else if (cur == DDP_COMPONENT_PQ0_OUT_CB3 &&
+		   next == DDP_COMPONENT_PANEL0_COMP_OUT_CB1) {
+		*addr = MT6897_PQ_OUT_CROSSBAR3_MOUT_EN;
+		return MT6897_DISP_PQ_IN_CROSSBAR2_TO_PANEL_COMP_OUT_CROSSBAR1;
+	} else if (cur == DDP_COMPONENT_PANEL0_COMP_OUT_CB1 &&
+		   next == DDP_COMPONENT_COMP0_OUT_CB3) {
+		*addr = MT6897_PANEL_COMP_OUT_CROSSBAR1_MOUT_EN;
+		return MT6897_DISP_PQ_OUT_CROSSBAR1_TO_COMP_OUT_CROSSBAR3;
+	} else if (cur == DDP_COMPONENT_COMP0_OUT_CB3 &&
+		   next == DDP_COMPONENT_MERGE0_OUT_CB0) {
+		*addr = MT6897_COMP_OUT_CROSSBAR3_MOUT_EN;
+		return MT6897_DISP_PANEL_COMP_OUT_CROSSBAR3_TO_MERGE_OUT_CROSSBAR0;
+	} else if (cur == DDP_COMPONENT_MERGE0_OUT_CB0 &&
+		   next == DDP_COMPONENT_DSI0) {
+		*addr = MT6897_MERGE_OUT_CROSSBAR0_MOUT_EN;
+		return MT6897_DISP_COMP_OUT_CROSSBAR0_TO_DSI0;
+	}
+
+	return -1;
+}
+
+/*
+ * MT6897 routes each link in the config block that owns it: a link that
+ * starts or ends in OVLSYS0 lives in the OVLSYS0 config, every other link in
+ * DISPSYS0 (or DISPSYS1 for its side components). The OVLSYS_DLO_ASYNC3 ->
+ * DLI_ASYNC0 hop is a fixed async link with no mux.
+ */
+static void mtk_ddp_path_MT6897(struct mtk_drm_crtc *mtk_crtc,
+				enum mtk_ddp_comp_id cur,
+				enum mtk_ddp_comp_id next,
+				struct cmdq_pkt *handle, bool connect)
+{
+	const unsigned int *map = mtk_crtc->mmsys_reg_data->dispsys_map;
+	void __iomem *regs = mtk_crtc->config_regs;
+	resource_size_t regs_pa = mtk_crtc->config_regs_pa;
+	unsigned int shadow = MT6897_DISPSYS_BYPASS_MUX_SHADOW;
+	unsigned int addr[2], reg, i;
+	int value[2];
+
+	if (map[cur] == OVLSYS0 ||
+	    (next < DDP_COMPONENT_ID_MAX && map[next] == OVLSYS0)) {
+		regs = mtk_crtc->ovlsys0_regs;
+		regs_pa = mtk_crtc->ovlsys0_regs_pa;
+		shadow = MT6897_OVLSYS_BYPASS_MUX_SHADOW;
+	} else if (mtk_crtc->dispsys_num > 1 && map[cur] == 1) {
+		regs = mtk_crtc->side_config_regs;
+		regs_pa = mtk_crtc->side_config_regs_pa;
+	}
+
+	value[0] = mtk_ddp_ovl_con_MT6897(cur, next, &addr[0]);
+	value[1] = mtk_ddp_mout_en_MT6897(cur, next, &addr[1]);
+
+	if (connect) {
+		if (handle)
+			cmdq_pkt_write(handle, mtk_crtc->gce_obj.base,
+				       regs_pa + shadow,
+				       MT6897_BYPASS_MUX_SHADOW_EN,
+				       MT6897_BYPASS_MUX_SHADOW_EN);
+		else
+			writel_relaxed(readl_relaxed(regs + shadow) |
+				       MT6897_BYPASS_MUX_SHADOW_EN,
+				       regs + shadow);
+	}
+
+	for (i = 0; i < ARRAY_SIZE(value); i++) {
+		if (value[i] < 0)
+			continue;
+
+		if (handle) {
+			cmdq_pkt_write(handle, mtk_crtc->gce_obj.base,
+				       regs_pa + addr[i],
+				       connect ? value[i] : 0, value[i]);
+			continue;
+		}
+
+		reg = readl_relaxed(regs + addr[i]);
+		if (connect)
+			reg |= (unsigned int)value[i];
+		else
+			reg &= ~(unsigned int)value[i];
+		writel_relaxed(reg, regs + addr[i]);
+	}
+}
+
 void mtk_ddp_add_comp_to_path(struct mtk_drm_crtc *mtk_crtc,
 			      struct mtk_ddp_comp *comp,
 			      enum mtk_ddp_comp_id prev,
@@ -9930,6 +10118,10 @@ void mtk_ddp_add_comp_to_path(struct mtk_drm_crtc *mtk_crtc,
 		if (value >= 0)
 			writel_relaxed(value, config_regs + addr);
 
+		break;
+
+	case MMSYS_MT6897:
+		mtk_ddp_path_MT6897(mtk_crtc, cur, next, NULL, true);
 		break;
 
 	case MMSYS_MT6895:
@@ -10184,6 +10376,10 @@ void mtk_ddp_add_comp_to_path_with_cmdq(struct mtk_drm_crtc *mtk_crtc,
 
 		break;
 
+	case MMSYS_MT6897:
+		mtk_ddp_path_MT6897(mtk_crtc, cur, next, handle, true);
+		break;
+
 	case MMSYS_MT6895:
 		/* decide which dispsys need to config */
 		if (mtk_crtc->dispsys_num > 1 && reg_data->dispsys_map &&
@@ -10429,6 +10625,9 @@ void mtk_ddp_remove_comp_from_path(struct mtk_drm_crtc *mtk_crtc,
 			writel_relaxed(reg, config_regs + addr);
 		}
 		break;
+	case MMSYS_MT6897:
+		mtk_ddp_path_MT6897(mtk_crtc, cur, next, NULL, false);
+		break;
 	case MMSYS_MT6895:
 		/* decide which dispsys need to config */
 		if (mtk_crtc->dispsys_num > 1 && reg_data->dispsys_map &&
@@ -10572,6 +10771,9 @@ void mtk_ddp_remove_comp_from_path_with_cmdq(struct mtk_drm_crtc *mtk_crtc,
 			cmdq_pkt_write(handle, mtk_crtc->gce_obj.base,
 					   config_regs_pa + addr,
 					   ~(unsigned int)value, value);
+		break;
+	case MMSYS_MT6897:
+		mtk_ddp_path_MT6897(mtk_crtc, cur, next, handle, false);
 		break;
 	case MMSYS_MT6895:
 		/* decide which dispsys need to config */
@@ -11552,6 +11754,43 @@ void mtk_ddp_remove_dsc_prim_MT6895(struct mtk_drm_crtc *mtk_crtc,
 		       mtk_crtc->config_regs_pa + addr, value, ~0);
 }
 
+/* Single DSI0 port with PQ bypassed: PANEL_COMP_OUT_CROSSBAR1 -> DSC0 */
+void mtk_ddp_insert_dsc_prim_MT6897(struct mtk_drm_crtc *mtk_crtc,
+	struct cmdq_pkt *handle)
+{
+	resource_size_t pa = mtk_crtc->config_regs_pa;
+	struct cmdq_base *base = mtk_crtc->gce_obj.base;
+
+	cmdq_pkt_write(handle, base, pa + MT6897_PANEL_COMP_OUT_CROSSBAR1_MOUT_EN,
+		       MT6897_DISP_PQ_OUT_CROSSBAR1_TO_DSC_0, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_PANEL_COMP_OUT_CROSSBAR1_SEL_IN,
+		       MT6897_DISP_PANEL_COMP_OUT_CROSSBAR1_SEL_IN, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_PANEL_COMP_OUT_CROSSBAR3_SEL_IN,
+		       0, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_COMP_OUT_CROSSBAR3_MOUT_EN,
+		       0, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_COMP_OUT_CROSSBAR1_MOUT_EN,
+		       MT6897_DISP_DSC_0_TO_MERGE_OUT_CROSSBAR0, ~0);
+}
+
+void mtk_ddp_remove_dsc_prim_MT6897(struct mtk_drm_crtc *mtk_crtc,
+	struct cmdq_pkt *handle)
+{
+	resource_size_t pa = mtk_crtc->config_regs_pa;
+	struct cmdq_base *base = mtk_crtc->gce_obj.base;
+
+	cmdq_pkt_write(handle, base, pa + MT6897_PANEL_COMP_OUT_CROSSBAR1_MOUT_EN,
+		       MT6897_DISP_PQ_OUT_CROSSBAR1_TO_COMP_OUT_CROSSBAR3, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_PANEL_COMP_OUT_CROSSBAR3_SEL_IN,
+		       MT6897_DISP_PANEL_COMP_OUT_CROSSBAR3_SEL_IN, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_PANEL_COMP_OUT_CROSSBAR1_SEL_IN,
+		       0, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_COMP_OUT_CROSSBAR3_MOUT_EN,
+		       MT6897_DISP_PANEL_COMP_OUT_CROSSBAR3_TO_MERGE_OUT_CROSSBAR0, ~0);
+	cmdq_pkt_write(handle, base, pa + MT6897_COMP_OUT_CROSSBAR1_MOUT_EN,
+		       0, ~0);
+}
+
 void mtk_ddp_insert_dsc_prim_MT6879(struct mtk_drm_crtc *mtk_crtc,
 	struct cmdq_pkt *handle)
 {
@@ -11742,6 +11981,9 @@ mtk_ddp_get_mmsys_reg_data(enum mtk_mmsys_id mmsys_id)
 	case MMSYS_MT6895:
 		data = &mt6895_mmsys_reg_data;
 		break;
+	case MMSYS_MT6897:
+		data = &mt6897_mmsys_reg_data;
+		break;
 	case MMSYS_MT6873:
 		data = &mt6873_mmsys_reg_data;
 		break;
@@ -11798,6 +12040,8 @@ int mtk_disp_mutex_prepare(struct mtk_disp_mutex *mutex)
 
 	if (ddp->dispsys_num > 1)
 		clk_prepare_enable(ddp->side_clk);
+	if (ddp->ovlsys0_regs)
+		clk_prepare_enable(ddp->ovlsys0_clk);
 	return clk_prepare_enable(ddp->clk);
 }
 
@@ -11808,7 +12052,32 @@ void mtk_disp_mutex_unprepare(struct mtk_disp_mutex *mutex)
 
 	if (ddp->dispsys_num > 1)
 		clk_disable_unprepare(ddp->side_clk);
+	if (ddp->ovlsys0_regs)
+		clk_disable_unprepare(ddp->ovlsys0_clk);
 	clk_disable_unprepare(ddp->clk);
+}
+
+/* True when @id sits in OVLSYS0 and so has its MOD bit in the OVLSYS0 mutex */
+static bool mtk_disp_mutex_in_ovlsys0(struct mtk_ddp *ddp,
+				      enum mtk_ddp_comp_id id)
+{
+	return ddp->ovlsys0_regs && ddp->data->dispsys_map[id] == OVLSYS0;
+}
+
+/* OVLSYS0 MOD register offset and bits of @id, encoded like mutex_mod */
+static unsigned int mtk_disp_mutex_ovlsys_mod(struct mtk_ddp *ddp,
+					      enum mtk_ddp_comp_id id,
+					      int mutex_id, unsigned int *ofs)
+{
+	unsigned int mod = ddp->data->mutex_ovlsys_mod[id];
+
+	if (mod > BIT(31)) {
+		*ofs = DISP_REG_MUTEX_MOD2(mutex_id);
+		return mod & ~BIT(31);
+	}
+
+	*ofs = DISP_REG_MUTEX_MOD(ddp->data, mutex_id);
+	return mod;
 }
 
 void mtk_disp_mutex_add_comp(struct mtk_disp_mutex *mutex,
@@ -11839,6 +12108,14 @@ void mtk_disp_mutex_add_comp(struct mtk_disp_mutex *mutex,
 		writel_relaxed(reg, reg_addr + DISP_REG_MUTEX_MOD2(mutex->id));
 	}
 
+	if (mtk_disp_mutex_in_ovlsys0(ddp, id)) {
+		unsigned int ofs, mod;
+
+		mod = mtk_disp_mutex_ovlsys_mod(ddp, id, mutex->id, &ofs);
+		reg = readl_relaxed(ddp->ovlsys0_regs + ofs);
+		writel_relaxed(reg | mod, ddp->ovlsys0_regs + ofs);
+	}
+
 	DDPDBG("%s mutex%d add %d\n", __func__, mutex->id, id);
 }
 
@@ -11861,6 +12138,10 @@ void mtk_disp_mutex_src_set(struct mtk_drm_crtc *mtk_crtc, bool is_cmd_mode)
 		writel_relaxed(
 			ddp->data->mutex_sof[val],
 			ddp->regs + DISP_REG_MUTEX_SOF(ddp->data, mutex->id));
+		if (ddp->ovlsys0_regs)
+			writel_relaxed(ddp->data->mutex_sof[val],
+				       ddp->ovlsys0_regs +
+				       DISP_REG_MUTEX_SOF(ddp->data, mutex->id));
 		if (ddp->data->dispsys_map && ddp->side_regs)
 			writel_relaxed(
 				ddp->data->mutex_sof[val],
@@ -11891,6 +12172,10 @@ void mtk_disp_mutex_src_set(struct mtk_drm_crtc *mtk_crtc, bool is_cmd_mode)
 
 	writel_relaxed(ddp->data->mutex_sof[val],
 		       ddp->regs + DISP_REG_MUTEX_SOF(ddp->data, mutex->id));
+	if (ddp->ovlsys0_regs)
+		writel_relaxed(ddp->data->mutex_ovlsys_sof[val],
+			       ddp->ovlsys0_regs +
+			       DISP_REG_MUTEX_SOF(ddp->data, mutex->id));
 
 	if (ddp->data->dispsys_map && ddp->side_regs) {
 		/* disp0 DSI0 mutex src should mapping to DSI1, and vice versa */
@@ -11981,6 +12266,14 @@ void mtk_disp_mutex_add_comp_with_cmdq(struct mtk_drm_crtc *mtk_crtc,
 				       ddp->data->mutex_mod[id] & ~BIT(31),
 				       ddp->data->mutex_mod[id] & ~BIT(31));
 		}
+		if (mtk_disp_mutex_in_ovlsys0(ddp, id)) {
+			unsigned int ofs, mod;
+
+			mod = mtk_disp_mutex_ovlsys_mod(ddp, id, mutex->id,
+							&ofs);
+			cmdq_pkt_write(handle, mtk_crtc->gce_obj.base,
+				       ddp->ovlsys0_regs_pa + ofs, mod, mod);
+		}
 		DDPINFO("mutex_add_comp /w cmdq mutex%d add %s\n", mutex->id,
 			mtk_dump_comp_str_id(id));
 
@@ -12035,6 +12328,14 @@ void mtk_disp_mutex_remove_comp(struct mtk_disp_mutex *mutex,
 			reg &= ~(ddp->data->mutex_mod[id] & ~BIT(31));
 			writel_relaxed(reg, reg_addr + DISP_REG_MUTEX_MOD2(
 								mutex->id));
+		}
+		if (mtk_disp_mutex_in_ovlsys0(ddp, id)) {
+			unsigned int ofs, mod;
+
+			mod = mtk_disp_mutex_ovlsys_mod(ddp, id, mutex->id,
+							&ofs);
+			reg = readl_relaxed(ddp->ovlsys0_regs + ofs);
+			writel_relaxed(reg & ~mod, ddp->ovlsys0_regs + ofs);
 		}
 		break;
 	}
@@ -12094,6 +12395,14 @@ void mtk_disp_mutex_remove_comp_with_cmdq(struct mtk_drm_crtc *mtk_crtc,
 				       ~(ddp->data->mutex_mod[id] & ~BIT(31)),
 				       (ddp->data->mutex_mod[id] & ~BIT(31)));
 		}
+		if (mtk_disp_mutex_in_ovlsys0(ddp, id)) {
+			unsigned int ofs, mod;
+
+			mod = mtk_disp_mutex_ovlsys_mod(ddp, id, mutex->id,
+							&ofs);
+			cmdq_pkt_write(handle, mtk_crtc->gce_obj.base,
+				       ddp->ovlsys0_regs_pa + ofs, 0, mod);
+		}
 		break;
 	}
 }
@@ -12105,6 +12414,10 @@ void mtk_disp_mutex_trigger(struct mtk_disp_mutex *mutex, void *handle)
 
 	cmdq_pkt_write(handle, ddp->cmdq_base,
 		       ddp->regs_pa + DISP_REG_MUTEX_EN(mutex->id), 1, ~0);
+	if (ddp->ovlsys0_regs)
+		cmdq_pkt_write(handle, ddp->cmdq_base,
+			       ddp->ovlsys0_regs_pa + DISP_REG_MUTEX_EN(mutex->id),
+			       1, ~0);
 
 	if (!(ddp->data->dispsys_map && ddp->side_regs_pa))
 		return;
@@ -12123,6 +12436,13 @@ void mtk_disp_mutex_inten_enable(struct mtk_disp_mutex *mutex)
 	val |= (0x1 << (unsigned int)mutex->id);
 	val |= (0x1 << (unsigned int)(mutex->id + DISP_MUTEX_TOTAL));
 	writel_relaxed(val, ddp->regs + DISP_REG_MUTEX_INTEN);
+
+	if (ddp->ovlsys0_regs) {
+		val = readl_relaxed(ddp->ovlsys0_regs + DISP_REG_MUTEX_INTEN);
+		val |= (0x1 << (unsigned int)mutex->id);
+		val |= (0x1 << (unsigned int)(mutex->id + DISP_MUTEX_TOTAL));
+		writel_relaxed(val, ddp->ovlsys0_regs + DISP_REG_MUTEX_INTEN);
+	}
 
 	if (!(ddp->data->dispsys_map && ddp->side_regs))
 		return;
@@ -12144,6 +12464,10 @@ void mtk_disp_mutex_inten_enable_cmdq(struct mtk_disp_mutex *mutex,
 	val |= (0x1 << (unsigned int)(mutex->id + DISP_MUTEX_TOTAL));
 	cmdq_pkt_write(handle, ddp->cmdq_base,
 		       ddp->regs_pa + DISP_REG_MUTEX_INTEN, val, val);
+	if (ddp->ovlsys0_regs)
+		cmdq_pkt_write(handle, ddp->cmdq_base,
+			       ddp->ovlsys0_regs_pa + DISP_REG_MUTEX_INTEN,
+			       val, val);
 
 	if (!(ddp->data->dispsys_map && ddp->side_regs_pa))
 		return;
@@ -12165,6 +12489,10 @@ void mtk_disp_mutex_inten_disable_cmdq(struct mtk_disp_mutex *mutex,
 	mask |= (0x1 << (unsigned int)(mutex->id + DISP_MUTEX_TOTAL));
 	cmdq_pkt_write(handle, ddp->cmdq_base,
 		       ddp->regs_pa + DISP_REG_MUTEX_INTEN, 0, mask);
+	if (ddp->ovlsys0_regs)
+		cmdq_pkt_write(handle, ddp->cmdq_base,
+			       ddp->ovlsys0_regs_pa + DISP_REG_MUTEX_INTEN,
+			       0, mask);
 
 	if (!(ddp->data->dispsys_map && ddp->side_regs_pa))
 		return;
@@ -12186,6 +12514,8 @@ void mtk_disp_mutex_enable(struct mtk_disp_mutex *mutex)
 			&ddp->mutex[mutex->id], mutex, mutex->id);
 
 	writel(1, ddp->regs + DISP_REG_MUTEX_EN(mutex->id));
+	if (ddp->ovlsys0_regs)
+		writel(1, ddp->ovlsys0_regs + DISP_REG_MUTEX_EN(mutex->id));
 
 	if (ddp->data->dispsys_map && ddp->side_regs)
 		writel(1, ddp->side_regs + DISP_REG_MUTEX_EN(mutex->id));
@@ -12212,6 +12542,17 @@ void mtk_disp_mutex_enable_cmdq(struct mtk_disp_mutex *mutex,
 	cmdq_pkt_write(cmdq_handle, cmdq_base,
 		       ddp->regs_pa + DISP_REG_MUTEX_EN(mutex->id), 1, ~0);
 
+	if (ddp->ovlsys0_regs) {
+		cmdq_pkt_write(cmdq_handle, cmdq_base,
+			       ddp->ovlsys0_regs_pa + DISP_REG_MUTEX_CFG, 0, ~0);
+		cmdq_pkt_write(cmdq_handle, cmdq_base,
+			       ddp->ovlsys0_regs_pa + DISP_REG_MUTEX_EN(mutex->id),
+			       0, ~0);
+		cmdq_pkt_write(cmdq_handle, cmdq_base,
+			       ddp->ovlsys0_regs_pa + DISP_REG_MUTEX_EN(mutex->id),
+			       1, ~0);
+	}
+
 	if (ddp->data->dispsys_map && ddp->side_regs_pa) {
 		cmdq_pkt_write(cmdq_handle, cmdq_base,
 		       ddp->side_regs_pa + DISP_REG_MUTEX_CFG, 0, ~0);
@@ -12237,12 +12578,18 @@ void mtk_disp_mutex_disable(struct mtk_disp_mutex *mutex)
 	if (ddp->data->dispsys_map && ddp->side_regs)
 		writel(0, ddp->side_regs + DISP_REG_MUTEX_EN(mutex->id));
 	writel(0, ddp->regs + DISP_REG_MUTEX_EN(mutex->id));
+	if (ddp->ovlsys0_regs)
+		writel(0, ddp->ovlsys0_regs + DISP_REG_MUTEX_EN(mutex->id));
 	if (mutex->id == 2) {
 		writel(1, ddp->regs + DISP_REG_MUTEX_RST(mutex->id));
+		if (ddp->ovlsys0_regs)
+			writel(1, ddp->ovlsys0_regs + DISP_REG_MUTEX_RST(mutex->id));
 		if (ddp->data->dispsys_map && ddp->side_regs)
 			writel(1, ddp->side_regs + DISP_REG_MUTEX_RST(mutex->id));
 		udelay(1);
 		writel(0, ddp->regs + DISP_REG_MUTEX_RST(mutex->id));
+		if (ddp->ovlsys0_regs)
+			writel(0, ddp->ovlsys0_regs + DISP_REG_MUTEX_RST(mutex->id));
 		if (ddp->data->dispsys_map && ddp->side_regs)
 			writel(0, ddp->side_regs + DISP_REG_MUTEX_RST(mutex->id));
 	}
@@ -12256,6 +12603,10 @@ void mtk_disp_mutex_acquire(struct mtk_disp_mutex *mutex)
 
 	writel(1, ddp->regs + DISP_REG_MUTEX_EN(mutex->id));
 	writel(1, ddp->regs + DISP_REG_MUTEX(mutex->id));
+	if (ddp->ovlsys0_regs) {
+		writel(1, ddp->ovlsys0_regs + DISP_REG_MUTEX_EN(mutex->id));
+		writel(1, ddp->ovlsys0_regs + DISP_REG_MUTEX(mutex->id));
+	}
 
 	if (readl_poll_timeout_atomic(ddp->regs + DISP_REG_MUTEX(mutex->id),
 				      tmp, tmp & INT_MUTEX, 1, 10000))
@@ -12278,6 +12629,8 @@ void mtk_disp_mutex_release(struct mtk_disp_mutex *mutex)
 		container_of(mutex, struct mtk_ddp, mutex[mutex->id]);
 
 	writel(0, ddp->regs + DISP_REG_MUTEX(mutex->id));
+	if (ddp->ovlsys0_regs)
+		writel(0, ddp->ovlsys0_regs + DISP_REG_MUTEX(mutex->id));
 
 	if (!(ddp->data->dispsys_map && ddp->side_regs))
 		return;
@@ -14497,6 +14850,29 @@ static int mtk_ddp_probe(struct platform_device *pdev)
 SKIP_SIDE_DISP:
 
 	ddp->data = of_device_get_match_data(dev);
+
+	/* OVLSYS0 mutex: third reg range and third clock of the mutex node */
+	if (!of_property_read_u32(dev->of_node, "ovlsys-num",
+				  &ddp->ovlsys_num) && ddp->ovlsys_num) {
+		if (!ddp->data->mutex_ovlsys_mod)
+			return dev_err_probe(dev, -EINVAL,
+					     "ovlsys-num set on a SoC without OVLSYS\n");
+
+		regs = platform_get_resource(pdev, IORESOURCE_MEM, 2);
+		if (!regs)
+			return dev_err_probe(dev, -EINVAL,
+					     "no OVLSYS0 mutex registers\n");
+
+		ddp->ovlsys0_clk = of_clk_get(dev->of_node, 2);
+		if (IS_ERR(ddp->ovlsys0_clk))
+			return dev_err_probe(dev, PTR_ERR(ddp->ovlsys0_clk),
+					     "no OVLSYS0 mutex clock\n");
+
+		ddp->ovlsys0_regs = devm_ioremap_resource(dev, regs);
+		if (IS_ERR(ddp->ovlsys0_regs))
+			return PTR_ERR(ddp->ovlsys0_regs);
+		ddp->ovlsys0_regs_pa = regs->start;
+	}
 	ddp->dev = dev;
 	ddp->cmdq_base = cmdq_register_device(dev);
 
