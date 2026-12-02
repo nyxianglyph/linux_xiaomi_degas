@@ -9,9 +9,9 @@
  * clk_ignore_unused and regulator_ignore_unused keep the cores away from it,
  * and the display power domains register as off.
  *
- * The panel runs in DSI command mode on LK's pipe. fbcon draws into LK's
- * framebuffer through simplefb and mtk-lk-cmd-refresh pushes it to the panel
- * until the DRM driver can drive the display.
+ * The panel runs in DSI command mode on LK's pipe. mtk-lk-display flips the
+ * OVL layer address and sends one frame per commit until the full DRM driver
+ * can drive the display.
  */
 
 /dts-v1/;
@@ -46,23 +46,19 @@
 		 * which unpack over the built-in initramfs and bring their own
 		 * /init, hence the distinct /degasinit.
 		 */
-		bootargs = "console=tty0 ignore_loglevel printk.devkmsg=on log_buf_len=2M clk_ignore_unused regulator_ignore_unused deferred_probe_timeout=30 rdinit=/degasinit";
+		bootargs = "console=tty0 ignore_loglevel printk.devkmsg=on log_buf_len=2M clk_ignore_unused regulator_ignore_unused deferred_probe_timeout=30 cma=256M rdinit=/degasinit";
 		#address-cells = <2>;
 		#size-cells = <2>;
 		ranges;
-
-		framebuffer@fcc2f000 {
-			compatible = "simple-framebuffer";
-			reg = <0x0 0xfcc2f000 0x0 0xcea000>;
-			width = <1220>;
-			height = <2712>;
-			stride = <4992>;
-			format = "x8r8g8b8";
-		};
 	};
 
-	lk-display-refresh {
-		compatible = "mediatek,mt6897-lk-cmd-refresh";
+	/* LK's DSI command mode pipe, flipped by mtk-lk-display */
+	display@1400d000 {
+		compatible = "mediatek,mt6897-lk-display";
+		width = <1220>;
+		height = <2712>;
+		width-mm = <70>;
+		height-mm = <155>;
 		reg = <0x0 0x1400d000 0x0 0x1000>,
 		      <0x0 0x14001000 0x0 0x1000>,
 		      <0x0 0x14201000 0x0 0x1000>,
