@@ -479,6 +479,14 @@ static void ccci_6297_md_smem_layout_config(struct ccci_modem *md)
 
 	for (i = 0; i < ARRAY_SIZE(md1_6297_noncacheable_fat); i++) {
 		update_smem_region(&md1_6297_noncacheable_fat[i]);
+		/*
+		 * MT6897 (generation 6299): the stock driver puts the DRDI
+		 * region at 0x116000, so this reserve is only the 2 KiB that
+		 * pads CCISM_MCU_EXP up to the page.
+		 */
+		if (md1_6297_noncacheable_fat[i].id == SMEM_USER_RESERVED &&
+		    of_machine_is_compatible("mediatek,mt6897"))
+			md1_6297_noncacheable_fat[i].size = 2 * 1024;
 		if (i == 0)
 			continue;
 		if (md1_6297_noncacheable_fat[i].offset == 0)

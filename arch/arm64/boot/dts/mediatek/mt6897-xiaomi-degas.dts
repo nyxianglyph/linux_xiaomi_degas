@@ -235,6 +235,43 @@
  * Modem. The eccci modules are blacklisted for udev in the rootfs and are
  * loaded by hand while the bring-up is in progress.
  */
+/ {
+	/* answers to the modem's "dtsi value" RPC, from the stock DT */
+	md_attr_node {
+		compatible = "mediatek,md_attr_node";
+		mediatek,md_product_name_model_id = <0x0f0f0f0f>;
+		mediatek,md_drdi_rf_set_idx = <0x8>;
+	};
+
+	/*
+	 * SIM pins as the modem asks for them by name. The stock 6.1 DT
+	 * spells the names with dashes; the eccci port looks the modem's
+	 * own spelling up (cell 1 is the pin number the modem gets back).
+	 */
+	md_gpio: gpio-usage-mapping {
+		compatible = "mediatek,gpio_usage_mapping";
+		GPIO_SIM1_HOT_PLUG = <&pio 58 0>;
+		GPIO_SIM2_HOT_PLUG = <&pio 59 0>;
+		GPIO_SIM1_SCLK = <&pio 66 0>;
+		GPIO_SIM1_SRST = <&pio 67 0>;
+		GPIO_SIM1_SIO = <&pio 68 0>;
+		GPIO_SIM2_SCLK = <&pio 69 0>;
+		GPIO_SIM2_SRST = <&pio 70 0>;
+		GPIO_SIM2_SIO = <&pio 71 0>;
+		GPIO_FDD_BAND_SUPPORT_DETECT_1ST_PIN = <&pio 128 0>;
+	};
+
+	md1_sim1_hot_plug_eint: MD1-SIM1-HOT-PLUG-EINT {
+		compatible = "mediatek,md1_sim1_hot_plug_eint-eint";
+		interrupt-parent = <&pio>;
+		interrupts = <0 8>;
+		debounce = <0 100000>;
+		dedicated = <0 0>;
+		src-pin = <0 1>;
+		sockettype = <0 0>;
+	};
+};
+
 &ccifdriver {
 	status = "okay";
 };

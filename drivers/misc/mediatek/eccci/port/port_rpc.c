@@ -34,7 +34,10 @@
 #include <linux/arm-smccc.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
 #include <linux/io.h>		/* ioremap_wc() for the DRDI smem copy */
-#include <linux/vmalloc.h>	/* md1drdi image staging buffer */
+#include <linux/vmalloc.h>
+#include <linux/fs_struct.h>
+#include <linux/pid_namespace.h>
+#include <linux/sched/task.h>	/* md1drdi image staging buffer */
 
 #define TRNG_MAGIC		0x74726e67
 #ifdef FEATURE_INFORM_NFC_VSIM_CHANGE
@@ -679,7 +682,18 @@ static int ccci_rpc_remap_queue(int md_id, struct ccci_rpc_queue_mapping *remap)
 #define QQC_AMMS_MAX_COPY_LEN	0x10000
 #define QQC_AMMS_MD_NUM		2
 
-#define QQC_MD1IMG_PATH		"/dev/disk/by-partlabel/md1img_a"
+/*
+ * The image must be the one LK loaded: md1img_a on qqcandy; on degas the
+ * partitions are modem_a/modem_b and the mainline system boots slot B.
+ * "drdi_image" overrides the search.
+ */
+static char *qqc_md1img_param;
+module_param_named(drdi_image, qqc_md1img_param, charp, 0644);
+static const char * const qqc_md1img_paths[] = {
+	"/dev/disk/by-partlabel/md1img_a",
+	"/dev/disk/by-partlabel/modem_b",
+	"/dev/disk/by-partlabel/modem_a",
+};
 #define QQC_SEG_MAGIC		0x58881688
 #define QQC_SEG_HDR_LEN		0x200	/* segment header precedes data */
 #define QQC_DRDI_SEG_NAME	"md1drdi"
@@ -733,6 +747,25 @@ static u32 qqc_le32(const unsigned char *p)
 		((u32)p[3] << 24);
 }
 
+/*
+ * This runs in a kernel thread, whose root is still the emptied initramfs
+ * after switch_root. Open relative to init's root, as the firmware loader
+ * does.
+ */
+static struct file *qqc_open_initns(const char *name)
+{
+	struct task_struct *reaper = task_active_pid_ns(current)->child_reaper;
+	struct path root;
+	struct file *f;
+
+	task_lock(reaper);
+	get_fs_root(reaper->fs, &root);
+	task_unlock(reaper);
+	f = file_open_root(&root, name, O_RDONLY | O_LARGEFILE, 0);
+	path_put(&root);
+	return f;
+}
+
 /* Find the md1drdi segment in md1img and stage its data area in RAM. */
 static int qqc_drdi_load_image(void)
 {
@@ -745,11 +778,20 @@ static int qqc_drdi_load_image(void)
 	if (qqc_drdi_data)
 		return 0;
 
-	f = filp_open(QQC_MD1IMG_PATH, O_RDONLY | O_LARGEFILE, 0);
+	if (qqc_md1img_param && qqc_md1img_param[0]) {
+		f = qqc_open_initns(qqc_md1img_param);
+	} else {
+		f = ERR_PTR(-ENOENT);
+		for (i = 0; i < ARRAY_SIZE(qqc_md1img_paths) && IS_ERR(f); i++)
+			f = qqc_open_initns(qqc_md1img_paths[i]);
+		if (!IS_ERR(f))
+			CCCI_NORMAL_LOG(0, RPC, "QQC-AMMS: drdi image %s\n",
+					qqc_md1img_paths[i - 1]);
+	}
 	if (IS_ERR(f)) {
 		ret = PTR_ERR(f);
 		CCCI_ERROR_LOG(0, RPC,
-			"QQC-AMMS: open %s fail %d\n", QQC_MD1IMG_PATH, ret);
+			"QQC-AMMS: open modem image fail %d\n", ret);
 		return ret;
 	}
 	buf = vmalloc(QQC_SCAN_CHUNK + QQC_SEG_HDR_LEN);
@@ -841,7 +883,7 @@ static int qqc_nvram_load(void)
 
 	if (qqc_nvram_data)
 		return 0;
-	f = filp_open(qqc_nvram_src, O_RDONLY | O_LARGEFILE, 0);
+	f = qqc_open_initns(qqc_nvram_src);
 	if (IS_ERR(f)) {
 		CCCI_ERROR_LOG(0, RPC, "QQC-NVRAM: open %s fail %ld\n",
 			qqc_nvram_src, PTR_ERR(f));

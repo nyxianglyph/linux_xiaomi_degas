@@ -471,7 +471,13 @@ int get_nc_smem_region_info(unsigned int id, unsigned int *ap_off,
 	if (s_nc_layout == NULL || s_nc_smem_ext_num == 0)
 		return 0;
 
-	for (i = 0; i < s_nc_smem_ext_num; i++) {
+	/*
+	 * The MT6897 LK lists RAW_RESERVED (18) twice, first with size 0 and
+	 * then with the real 0x8000. The later entry is the one that matches
+	 * the stock layout (md_dbm_addr 0x8e01fe00, md_low_power_addr
+	 * 0x8e01fc00 in the stock DT), so the last match wins.
+	 */
+	for (i = s_nc_smem_ext_num - 1; i >= 0; i--) {
 		if (s_nc_layout[i].id == id) {
 			if (ap_off)
 				*ap_off = s_nc_layout[i].ap_offset;
