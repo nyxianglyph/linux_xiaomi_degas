@@ -929,6 +929,42 @@ static void __init xaga_capture_lk_devinfo(void *lk_fdt)
 		words);
 }
 
+/*
+ * LK writes "ccci,modem_info_v2" (the header of the modem tag blob it
+ * loaded) into the mddriver node of its own FDT. The kernel runs on the
+ * embedded board DTB, so keep a verbatim copy for ccci_util.
+ */
+u8 xaga_ccci_lk_prop[64];
+int xaga_ccci_lk_prop_len;
+char xaga_ccci_lk_prop_name[32];
+EXPORT_SYMBOL_GPL(xaga_ccci_lk_prop);
+EXPORT_SYMBOL_GPL(xaga_ccci_lk_prop_len);
+EXPORT_SYMBOL_GPL(xaga_ccci_lk_prop_name);
+
+static void __init xaga_capture_lk_ccci(void *lk_fdt)
+{
+	const char *name = "ccci,modem_info_v2";
+	const void *prop;
+	int off, len = 0;
+
+	off = fdt_node_offset_by_compatible(lk_fdt, -1, "mediatek,mddriver");
+	if (off < 0)
+		return;
+
+	prop = fdt_getprop(lk_fdt, off, name, &len);
+	if (!prop) {
+		name = "ccci,modem_info";
+		prop = fdt_getprop(lk_fdt, off, name, &len);
+	}
+	if (!prop || len <= 0 || len > (int)sizeof(xaga_ccci_lk_prop))
+		return;
+
+	memcpy(xaga_ccci_lk_prop, prop, len);
+	xaga_ccci_lk_prop_len = len;
+	strscpy(xaga_ccci_lk_prop_name, name, sizeof(xaga_ccci_lk_prop_name));
+	pr_info("CCCI-LKINFO: captured %s (%d bytes)\n", name, len);
+}
+
 #define XAGA_HWID_SKU_LEN	32
 static char xaga_hwid_sku[XAGA_HWID_SKU_LEN] __initdata;
 static char xaga_hwid_country[8] __initdata;
@@ -1162,6 +1198,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 
 	/* Save LK's LVTS calibration blob before we replace its FDT below. */
 	xaga_capture_lk_devinfo(initial_boot_params);
+	xaga_capture_lk_ccci(initial_boot_params);
 
 	/* boot_command_line now holds LK's /chosen/bootargs, before we swap in
 	 * our embedded FDT below and re-read our own. Print it so we can see

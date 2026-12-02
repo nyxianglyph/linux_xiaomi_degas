@@ -76,3 +76,5 @@ obj-$(CONFIG_XAGA_PLATFORM_PROFILE)	+= xaga-platform-profile.o
 obj-$(CONFIG_FPC1540)		+= fpc1540.o
 obj-$(CONFIG_MTK_CMDQ_MBOX_EXT)	+= mediatek/
 obj-$(CONFIG_MTK_COMBO)		+= mediatek/
+# built in (reserved-memory hooks); the rest of mediatek/ may be modules only
+obj-$(CONFIG_MTK_CCCI_UTIL)	+= mediatek/ccci_util/

@@ -725,6 +725,78 @@
 		};
 
 		/*
+		 * Modem (MD1, generation 6299): CCIF control path and DPMAIF v3
+		 * data path, values from the stock DT. LK loads the image and
+		 * describes it in "ccci,modem_info_v2", which the kernel keeps
+		 * from LK's FDT (see setup.c).
+		 */
+		dpmaif: dpmaif@10014000 {
+			compatible = "mediatek,dpmaif";
+			reg = <0x0 0x10014000 0x0 0x1000>,
+			      <0x0 0x1022d000 0x0 0x1000>,
+			      <0x0 0x1022c000 0x0 0x1000>,
+			      <0x0 0x1022e000 0x0 0x1000>;
+			interrupts = <GIC_SPI 307 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 852 IRQ_TYPE_LEVEL_HIGH 0>;
+			mediatek,dpmaif-ver = <3>;
+			mediatek,dpmaif-cap = <0x4>;
+			mediatek,plat-info = <6897>;
+			clocks = <&infracfg CLK_IFRAO_DPMAIF_MAIN>,
+				 <&infracfg CLK_IFRAO_CLDMA_BCLK>,
+				 <&infracfg CLK_IFRAO_RG_MMW_DPMAIF26M_CK>;
+			clock-names = "infra-dpmaif-clk",
+				      "infra-dpmaif-blk-clk",
+				      "infra-dpmaif-rg-mmw-clk";
+			net-spd-ver = <5>;
+			hw-reset-ver = <1>;
+			dpmaif-infracfg = <&infracfg>;
+			status = "disabled";
+		};
+
+		ccifdriver: ccifdriver@10209000 {
+			compatible = "mediatek,ccci_ccif";
+			reg = <0x0 0x10209000 0x0 0x1000>,
+			      <0x0 0x1020a000 0x0 0x1000>;
+			mediatek,sram-size = <512>;
+			mediatek,ccif-hw-reset-ver = <1>;
+			mediatek,ccif-hw-reset-bit = <18>;
+			interrupts = <GIC_SPI 289 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 290 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&infracfg CLK_IFRAO_CCIF_AP>,
+				 <&infracfg CLK_IFRAO_CCIF_MD>,
+				 <&infracfg CLK_IFRAO_CCIF1_AP>,
+				 <&infracfg CLK_IFRAO_CCIF1_MD>,
+				 <&infracfg CLK_IFRAO_CCIF4_MD>,
+				 <&infracfg CLK_IFRAO_CCIF5_MD>;
+			clock-names = "infra-ccif-ap", "infra-ccif-md",
+				      "infra-ccif1-ap", "infra-ccif1-md",
+				      "infra-ccif4-md", "infra-ccif5-md";
+			status = "disabled";
+		};
+
+		mddriver: mddriver@d180000 {
+			compatible = "mediatek,mddriver";
+			reg = <0x0 0x0d180000 0x0 0x2000>;
+			interrupts = <GIC_SPI 304 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 289 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 290 IRQ_TYPE_LEVEL_HIGH 0>;
+			md1_ccb_cap_gear = <1>;
+			md1_ccb_gear_list = "1(2,20);2(2,10);3(0,0);4(2,30);11(2,2);12(2,62)";
+			md_dbm_addr = <0x0 0x8e01fe00>;
+			md_low_power_addr = <0x0 0x8e01fc00>;
+			mediatek,mdhif-type = <6>;
+			mediatek,ap-plat-info = <6897>;
+			mediatek,md-generation = <6299>;
+			mediatek,offset-epon-md1 = <0x64 0x6>;
+			mediatek,cldma-capability = <14>;
+			mediatek,power-flow-config = <2>;
+			mediatek,srclken-o1 = <0x1000>;
+			ccci-infracfg = <&infracfg>;
+			ccci-topckgen = <&topckgen>;
+			status = "disabled";
+		};
+
+		/*
 		 * MT6897 connectivity (Wi-Fi / Bluetooth / GNSS), stock hardware nodes
 		 */
 		consys: consys@18000000 {
