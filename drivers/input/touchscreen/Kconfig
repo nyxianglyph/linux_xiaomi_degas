@@ -805,6 +805,25 @@ config TOUCHSCREEN_EDT_FT5X06
 	  To compile this driver as a module, choose M here: the
 	  module will be called edt-ft5x06.
 
+config TOUCHSCREEN_FOCALTECH_FT3683
+	tristate "FocalTech FT3683 SPI touchscreen"
+	depends on SPI
+	# The optional DRM panel follower calls into panel code, so DRM=m forbids =y.
+	depends on DRM || !DRM
+	select CRC_CCITT
+	help
+	  Say Y here if you have a FocalTech FT3683 touchscreen controller
+	  connected over SPI, as found on the Xiaomi 14T.
+
+	  Besides multi-touch the driver supports wake gestures, fingerprint
+	  area events, palm/glove/charger modes, an ESD watchdog, an opt-in
+	  flash firmware update and the vendor production self-test.
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called focaltech-ft3683.
+
 config TOUCHSCREEN_RASPBERRYPI_FW
 	tristate "Raspberry Pi's firmware base touch screen support"
 	depends on RASPBERRYPI_FIRMWARE || (RASPBERRYPI_FIRMWARE=n && COMPILE_TEST)
