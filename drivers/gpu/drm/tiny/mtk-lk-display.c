@@ -7,7 +7,9 @@
  * lit. Until the full mediatek DRM driver works on this SoC, this driver
  * only swaps the OVL layer 0 address on every page flip and sends one frame
  * to the panel's RAM. A flip is written only after the previous frame has
- * left DSI, so a frame is never scanned out while it changes.
+ * left DSI, so a frame is never scanned out while it changes. The flip is
+ * complete as soon as its own transfer has started, which leaves userspace
+ * the rest of the refresh period for the next frame.
  *
  * The pipe is split in two halves; the second OVL fetches the same buffer
  * from a fixed horizontal offset, which is taken from LK's setup.
@@ -24,15 +26,18 @@
 #include <linux/io.h>
 #include <linux/interrupt.h>
 #include <linux/iopoll.h>
+#include <linux/ktime.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/mutex.h>
 #include <linux/platform_device.h>
 #include <linux/soc/mediatek/mtk-dvfsrc-mt6897.h>
+#include <linux/unaligned.h>
 
 #include <drm/clients/drm_client_setup.h>
 #include <drm/drm_atomic_helper.h>
 #include <drm/drm_damage_helper.h>
+#include <drm/drm_debugfs.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_fb_dma_helper.h>
 #include <drm/drm_fbdev_dma.h>
@@ -59,7 +64,8 @@
 #define DSI_CMDQ_SIZE		0x60
 #define DSI_CMDQ_SIZE_SEL	BIT(15)
 #define DSI_CMDQ0		0xd00
-#define DSI_CMDQ_WORDS		2
+#define DSI_CMDQ_WORDS		5
+#define DCS_MAX_LEN		16
 #define CMDQ_SHORT		0x00
 #define CMDQ_LONG		0x02
 #define CMDQ_HSTX		BIT(3)
@@ -81,6 +87,20 @@
 #define BRIGHTNESS_MAX		2047
 #define BRIGHTNESS_DEFAULT	1024
 
+/*
+ * Refresh rates of the n12a 36-02-0b panel, production version P2, from the
+ * stock panel driver. It also does 144 Hz, but with the DSI clock of LK a
+ * frame takes 7.4 ms, longer than such a period, and every other one is lost.
+ */
+static const struct lk_rate {
+	unsigned int hz;
+	u8 select;
+} lk_rates[] = {
+	{ 120, 0x01 },	/* preferred */
+	{ 90, 0x02 },
+	{ 60, 0x30 },
+};
+
 static const char * const mutex_names[] = {
 	"mutex-disp0", "mutex-disp1", "mutex-ovl0", "mutex-ovl1",
 };
@@ -99,7 +119,12 @@ struct lk_disp {
 	struct backlight_device *bl;
 	int irq;
 	bool armed;		/* trigger on the next TE */
+	bool in_flight;		/* a transfer was started and not waited for */
+	struct completion frame_started;
 	struct completion frame_done;
+	ktime_t te;
+	u32 period_us;		/* between the last two transfers */
+	u32 transfer_us;
 	bool panel_on;
 	unsigned int timeouts;
 	unsigned int frames;
@@ -160,25 +185,30 @@ static void lk_trigger(struct lk_disp *lk)
 
 /*
  * With the DSI interrupt, the frame is started from the TE interrupt itself,
- * so nothing can delay it past the panel's blanking; the flip then waits
- * for FRAME_DONE. INTSTA bits are cleared by writing them as zero.
+ * so nothing can delay it past the panel's blanking; the next flip waits
+ * for its FRAME_DONE. INTSTA bits are cleared by writing them as zero.
  */
 static irqreturn_t lk_irq(int irq, void *data)
 {
 	struct lk_disp *lk = data;
 	u32 sta = readl(lk->dsi + DSI_INTSTA);
+	ktime_t now = ktime_get();
 
 	if (READ_ONCE(lk->armed) && (sta & DSI_TE_RDY)) {
 		writel(sta & ~(DSI_TE_RDY | DSI_FRAME_DONE), lk->dsi + DSI_INTSTA);
 		WRITE_ONCE(lk->armed, false);
 		writel(DSI_FRAME_DONE, lk->dsi + DSI_INTEN);
 		lk_trigger(lk);
+		lk->period_us = ktime_us_delta(now, lk->te);
+		lk->te = now;
+		complete(&lk->frame_started);
 		return IRQ_HANDLED;
 	}
 
 	if (!READ_ONCE(lk->armed) && (sta & DSI_FRAME_DONE)) {
 		writel(0, lk->dsi + DSI_INTEN);
 		writel(sta & ~DSI_FRAME_DONE, lk->dsi + DSI_INTSTA);
+		lk->transfer_us = ktime_us_delta(now, lk->te);
 		complete(&lk->frame_done);
 		return IRQ_HANDLED;
 	}
@@ -188,26 +218,40 @@ static irqreturn_t lk_irq(int irq, void *data)
 	return sta ? IRQ_HANDLED : IRQ_NONE;
 }
 
-static bool lk_send_frame_irq(struct lk_disp *lk)
+/* Returns once the transfer has started. */
+static void lk_send_frame_irq(struct lk_disp *lk)
 {
-	unsigned long left;
-
+	reinit_completion(&lk->frame_started);
 	reinit_completion(&lk->frame_done);
 	writel(0, lk->dsi + DSI_INTSTA);
 	WRITE_ONCE(lk->armed, true);
 	writel(DSI_TE_RDY, lk->dsi + DSI_INTEN);
 
-	left = wait_for_completion_timeout(&lk->frame_done,
-					   usecs_to_jiffies(TE_TIMEOUT_US + FRAME_TIMEOUT_US));
-	if (!left) {
+	lk->in_flight = wait_for_completion_timeout(&lk->frame_started,
+						    usecs_to_jiffies(TE_TIMEOUT_US));
+	if (!lk->in_flight) {
 		writel(0, lk->dsi + DSI_INTEN);
 		WRITE_ONCE(lk->armed, false);
 		if (lk->timeouts++ < 8)
-			drm_warn(&lk->drm, "frame not done (INTSTA 0x%08x)\n",
-				 readl(lk->dsi + DSI_INTSTA));
+			drm_warn(&lk->drm, "no TE from the panel\n");
 	}
 	lk->frames++;
-	return left;
+}
+
+/* The OVLs and the command queue are free after this. */
+static int lk_finish_frame(struct lk_disp *lk)
+{
+	if (lk->in_flight) {
+		lk->in_flight = false;
+		if (!wait_for_completion_timeout(&lk->frame_done,
+						 usecs_to_jiffies(FRAME_TIMEOUT_US))) {
+			writel(0, lk->dsi + DSI_INTEN);
+			if (lk->timeouts++ < 8)
+				drm_warn(&lk->drm, "frame not done (INTSTA 0x%08x)\n",
+					 readl(lk->dsi + DSI_INTSTA));
+		}
+	}
+	return lk_wait_idle(lk);
 }
 
 static void lk_send_frame(struct lk_disp *lk)
@@ -229,18 +273,18 @@ static void lk_send_frame(struct lk_disp *lk)
 
 /*
  * Send one DCS write in place of the frame command, then put LK's frame
- * command back. At most 2 payload bytes after the command byte.
+ * command back.
  */
 static int lk_dcs_write(struct lk_disp *lk, const u8 *buf, size_t len)
 {
 	u32 saved[DSI_CMDQ_WORDS], size, val;
 	int i, ret;
 
-	if (WARN_ON(!len || len > 3))
+	if (WARN_ON(!len || len > DCS_MAX_LEN))
 		return -EINVAL;
 
 	lockdep_assert_held(&lk->dsi_lock);
-	ret = lk_wait_idle(lk);
+	ret = lk_finish_frame(lk);
 	if (ret)
 		return ret;
 
@@ -251,8 +295,13 @@ static int lk_dcs_write(struct lk_disp *lk, const u8 *buf, size_t len)
 	if (len > 2) {
 		writel(len << 16 | MIPI_DSI_DCS_LONG_WRITE << 8 | CMDQ_LONG | CMDQ_HSTX,
 		       lk->dsi + DSI_CMDQ0);
-		writel(buf[0] | buf[1] << 8 | buf[2] << 16, lk->dsi + DSI_CMDQ0 + 4);
-		writel(DSI_CMDQ_SIZE_SEL | 2, lk->dsi + DSI_CMDQ_SIZE);
+		for (i = 0; i < DIV_ROUND_UP(len, 4); i++) {
+			u8 word[4] = {};
+
+			memcpy(word, buf + 4 * i, min_t(size_t, 4, len - 4 * i));
+			writel(get_unaligned_le32(word), lk->dsi + DSI_CMDQ0 + 4 + 4 * i);
+		}
+		writel(DSI_CMDQ_SIZE_SEL | (1 + i), lk->dsi + DSI_CMDQ_SIZE);
 	} else {
 		u8 type = len == 1 ? MIPI_DSI_DCS_SHORT_WRITE :
 				     MIPI_DSI_DCS_SHORT_WRITE_PARAM;
@@ -291,6 +340,28 @@ static int lk_set_brightness(struct lk_disp *lk, unsigned int level)
 	return lk_dcs_write(lk, buf, sizeof(buf));
 }
 
+static void lk_set_rate(struct lk_disp *lk, unsigned int hz)
+{
+	static const u8 page8[] = { 0xf0, 0x55, 0xaa, 0x52, 0x08, 0x08 };
+	static const u8 timing14[] = { 0xb7, 0x03, 0xc2, 0x03, 0xc2, 0x08, 0x00,
+				       0x08, 0x00, 0x08, 0x00, 0x08, 0x00 };
+	static const u8 timing20[] = { 0xb7, 0x08, 0x00, 0x08, 0x00, 0x08, 0x00,
+				       0x08, 0x00, 0x0c, 0x14, 0x0c, 0x14, 0x00, 0x00 };
+	const struct lk_rate *rate = lk_rates;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(lk_rates); i++)
+		if (lk_rates[i].hz == hz)
+			rate = &lk_rates[i];
+
+	lk_dcs_write(lk, (const u8[]){ 0x2f, rate->select }, 2);
+	lk_dcs_write(lk, page8, sizeof(page8));
+	lk_dcs_write(lk, (const u8[]){ 0x6f, 0x14 }, 2);
+	lk_dcs_write(lk, timing14, sizeof(timing14));
+	lk_dcs_write(lk, (const u8[]){ 0x6f, 0x20 }, 2);
+	lk_dcs_write(lk, timing20, sizeof(timing20));
+}
+
 static int lk_bl_update_status(struct backlight_device *bl)
 {
 	struct lk_disp *lk = bl_get_data(bl);
@@ -323,6 +394,7 @@ static void lk_pipe_enable(struct drm_simple_display_pipe *pipe,
 		lk_set_brightness(lk, backlight_get_brightness(lk->bl));
 		lk->panel_on = true;
 	}
+	lk_set_rate(lk, drm_mode_vrefresh(&crtc_state->mode));
 	mutex_unlock(&lk->dsi_lock);
 	/* The panel RAM was lost in sleep; update() sends the first frame. */
 }
@@ -357,7 +429,7 @@ static void lk_pipe_update(struct drm_simple_display_pipe *pipe,
 
 	mutex_lock(&lk->dsi_lock);
 	/* The previous frame must have left DSI before the OVLs change. */
-	if (!lk->panel_on || lk_wait_idle(lk))
+	if (!lk->panel_on || lk_finish_frame(lk))
 		goto out;
 
 	addr = drm_fb_dma_get_gem_addr(fb, state, 0);
@@ -406,8 +478,24 @@ static const struct drm_simple_display_pipe_funcs lk_pipe_funcs = {
 static int lk_connector_get_modes(struct drm_connector *connector)
 {
 	struct lk_disp *lk = to_lk(connector->dev);
+	int i;
 
-	return drm_connector_helper_get_modes_fixed(connector, &lk->mode);
+	for (i = 0; i < ARRAY_SIZE(lk_rates); i++) {
+		struct drm_display_mode *mode;
+
+		mode = drm_mode_duplicate(connector->dev, &lk->mode);
+		if (!mode)
+			break;
+		mode->clock = DIV_ROUND_UP(mode->hdisplay * mode->vdisplay * lk_rates[i].hz, 1000);
+		if (!i)
+			mode->type |= DRM_MODE_TYPE_PREFERRED;
+		drm_mode_set_name(mode);
+		drm_mode_probed_add(connector, mode);
+	}
+
+	connector->display_info.width_mm = lk->mode.width_mm;
+	connector->display_info.height_mm = lk->mode.height_mm;
+	return i;
 }
 
 static const struct drm_connector_helper_funcs lk_connector_helper_funcs = {
@@ -446,6 +534,16 @@ static const struct drm_driver lk_drm_driver = {
 	DRM_GEM_DMA_DRIVER_OPS,
 	DRM_FBDEV_DMA_DRIVER_OPS,
 };
+
+static int lk_frames_show(struct seq_file *m, void *unused)
+{
+	struct drm_debugfs_entry *entry = m->private;
+	struct lk_disp *lk = to_lk(entry->dev);
+
+	seq_printf(m, "frames %u timeouts %u period %u us transfer %u us\n",
+		   lk->frames, lk->timeouts, lk->period_us, lk->transfer_us);
+	return 0;
+}
 
 static int lk_probe(struct platform_device *pdev)
 {
@@ -499,6 +597,7 @@ static int lk_probe(struct platform_device *pdev)
 				     "unexpected LK layer setup 0x%08x/0x%08x\n", a0, a1);
 	lk->ovl1_xoff = a1 - a0;
 	lk->panel_on = true;		/* LK leaves the panel lit */
+	init_completion(&lk->frame_started);
 	init_completion(&lk->frame_done);
 	writel(0, lk->dsi + DSI_INTEN);
 	lk->irq = platform_get_irq_optional(pdev, 0);
@@ -542,8 +641,6 @@ static int lk_probe(struct platform_device *pdev)
 	lk->mode = (struct drm_display_mode){
 		DRM_SIMPLE_MODE(width, height, wmm, hmm),
 	};
-	/* The panel refreshes from its own RAM at 60 Hz; report that rate. */
-	lk->mode.clock = DIV_ROUND_UP(width * height * 60, 1000);
 
 	ret = drmm_mode_config_init(drm);
 	if (ret)
@@ -569,6 +666,7 @@ static int lk_probe(struct platform_device *pdev)
 	drm_plane_enable_fb_damage_clips(&lk->pipe.plane);
 
 	drm_mode_config_reset(drm);
+	drm_debugfs_add_file(drm, "frames", lk_frames_show, NULL);
 	platform_set_drvdata(pdev, drm);
 
 	ret = drm_dev_register(drm, 0);
