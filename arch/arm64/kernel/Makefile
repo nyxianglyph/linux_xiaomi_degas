@@ -97,6 +97,7 @@ subdir- += vdso vdso32
 # dependencies, so parallel Image and dtbs builds never write the same file.
 lk-board-$(CONFIG_ARM64_LK_FDT_XAGA)	:= xaga-board
 lk-board-$(CONFIG_ARM64_LK_FDT_DEGAS)	:= degas-board
+lk-board-$(CONFIG_XIAOMI_RUBENS)	:= rubens-board
 obj-$(CONFIG_ARM64_LK_FDT_OVERRIDE)	+= lk-dtb.o
 targets += $(lk-board-y).dtb
 $(obj)/lk-dtb.o: $(obj)/$(lk-board-y).dtb

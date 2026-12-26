@@ -1457,3 +1457,14 @@ config DRM_PANEL_XIAOMI_N12A
 	  Say Y here if you want to enable support for the 1220x2712 DSC
 	  command-mode AMOLED panels of the Xiaomi 14T (degas), driven through
 	  the MediaTek mediatek_v2 DRM panel extension (60/90/120/144 Hz).
+
+config DRM_PANEL_L11A_38_0A_0A_DSC_CMD
+	tristate "DRM_PANEL_L11A_38_0A_0A_DSC_CMD panel"
+	depends on DRM_MEDIATEK && MI_DISP
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	depends on REGULATOR
+	help
+	  Say Y here to enable the Xiaomi rubens L11A 38 0A 0A
+	  1440x3200 AMOLED DSC command-mode panel.

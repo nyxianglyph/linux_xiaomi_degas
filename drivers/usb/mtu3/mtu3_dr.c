@@ -8,6 +8,7 @@
  */
 
 #include <linux/of_graph.h>
+#include <linux/property.h>
 #include <linux/string_choices.h>
 #include "mtu3.h"
 #include "mtu3_dr.h"
@@ -131,11 +132,10 @@ int ssusb_set_vbus(struct otg_switch_mtk *otg_sx, int is_on)
 }
 
 /*
- * Xaga routes VBUS detection through its external Type-C controller. Match
- * the vendor MT6895 device-mode setup: this overrides the MAC's VBUS input,
- * not the physical VBUS supply. TCPM's DEVICE/NONE events assert/clear it.
- * Boards with "mediatek,force-vbus" have no VBUS detection wired up yet and
- * assert it whenever the device role is active.
+ * On boards with external VBUS detection, follow TCPM attachment events
+ * for the MAC's VBUS input. The physical supply is controlled separately.
+ * Boards with "mediatek,force-vbus" and no role switch assert it whenever
+ * the device role is active.
  */
 static void ssusb_set_device_vbus(struct ssusb_mtk *ssusb, bool valid)
 {
@@ -466,8 +466,8 @@ int ssusb_otg_switch_init(struct ssusb_mtk *ssusb)
 	mutex_init(&otg_sx->role_lock);
 	/* A Type-C connector feeding the role switch also reports VBUS. */
 	otg_sx->sw_vbus_detect = otg_sx->role_sw_used &&
-		(of_machine_is_compatible("xiaomi,xaga") ||
-		 of_graph_is_present(ssusb->dev->of_node));
+		(of_graph_is_present(ssusb->dev->of_node) ||
+		 device_property_read_bool(ssusb->dev, "mediatek,force-vbus"));
 
 	if (otg_sx->manual_drd_enabled)
 		ssusb_dr_debugfs_init(ssusb);

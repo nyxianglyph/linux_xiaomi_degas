@@ -209,6 +209,9 @@ config ARM64_LK_FDT_XAGA
 config ARM64_LK_FDT_DEGAS
 	bool "Xiaomi degas (MT6897)"
 
+config XIAOMI_RUBENS
+	bool "Xiaomi Redmi K50 (rubens, MT6895)"
+
 endchoice
 
 config XAGA_BOARD_QUIRKS

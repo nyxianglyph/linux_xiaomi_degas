@@ -1473,7 +1473,7 @@ int32_t btmtk_intcmd_send_connfem_cmd(void)
 {
 	struct connfem_epaelna_fem_info fem_info;
 	struct connfem_epaelna_pin_info pin_info;
-	struct connfem_epaelna_flags_bt bt_flag;
+	struct connfem_epaelna_flags_bt bt_flag = {};
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 	struct bt_internal_cmd *p_inter_cmd = &cif_dev->internal_cmd;
 
@@ -1485,16 +1485,16 @@ int32_t btmtk_intcmd_send_connfem_cmd(void)
 
 	BTMTK_INFO("[InternalCmd] %s", __func__);
 
-	/* Get data from connfem_api */
+	/* Boards without an external BT FEM have no pin map or flags to read. */
 	connfem_epaelna_get_fem_info(&fem_info);
-	connfem_epaelna_get_pin_info(&pin_info);
-	connfem_epaelna_get_flags(CONNFEM_SUBSYS_BT, &bt_flag);
-
 	if (fem_info.part[CONNFEM_PORT_BT].vid == 0 &&
 	    fem_info.part[CONNFEM_PORT_BT].pid == 0) {
 		BTMTK_INFO("CONNFEM BTvid/pid == 0, ignore");
 		return 0;
 	}
+
+	connfem_epaelna_get_pin_info(&pin_info);
+	connfem_epaelna_get_flags(CONNFEM_SUBSYS_BT, &bt_flag);
 
         /*
          * command and event example
@@ -1563,6 +1563,15 @@ int32_t btmtk_intcmd_send_connfem_cmd(void)
 	up(&cif_dev->internal_cmd_sem);
 	BTMTK_INFO("[InternalCmd] %s done, result = %s", __func__, _internal_evt_result(p_inter_cmd->result));
 	return p_inter_cmd->result;
+}
+
+/* The BTIF command-complete filter only signals a registered callback. */
+static int btmtk_radio_complete(u8 *evt, int len)
+{
+	if (len < 6 || evt[5] != HCI_EVT_CC_STATUS_SUCCESS)
+		BTMTK_WARN("Set radio parameters failed");
+
+	return 0;
 }
 
 /* btmtk_set_power_on
@@ -1776,6 +1785,22 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	/* Set utc_sync & blank_state cmd */
 	btmtk_intcmd_wmt_utc_sync();
 	btmtk_intcmd_wmt_blank_status(hdev, cif_dev->blank_state);
+
+	/* These radio defaults belong to the Rubens antenna configuration. */
+	if (!for_precal && of_machine_is_compatible("xiaomi,rubens")) {
+		uint8_t cmd_radio[12] = {
+			0x01, 0x79, 0xFC, 0x08,
+			0x08, 0x00, 0x00, 0x00, 0x06, 0x09, 0x00, 0x00
+		};
+
+		btmtk_btif_internal_trx(cmd_radio, sizeof(cmd_radio),
+					btmtk_radio_complete, FALSE, TRUE);
+		if (!btmtk_inttrx_DynamicAdjustTxPower(HCI_CMD_DY_ADJ_PWR_QUERY, 0, NULL, TRUE) &&
+		    cif_dev->dy_pwr.dy_max_dbm > cif_dev->dy_pwr.dy_min_dbm)
+			btmtk_inttrx_DynamicAdjustTxPower(HCI_CMD_DY_ADJ_PWR_SET,
+							  cif_dev->dy_pwr.dy_max_dbm,
+							  NULL, TRUE);
+	}
 
 	/* Set bt to sleep mode */
 	btmtk_set_sleep(hdev, TRUE);

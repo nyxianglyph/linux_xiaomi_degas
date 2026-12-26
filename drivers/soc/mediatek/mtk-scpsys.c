@@ -134,7 +134,8 @@ static bool scpsys_domain_keep_on(const char *name)
  *     echo on  mdp0   > /sys/kernel/debug/scpsys/ctl
  *     echo always_on mdp0 > ...                   # keep it on from now on
  */
-static bool scpsys_always_on;
+/* Rubens still relies on boot-enabled domains without DT consumers. */
+static bool scpsys_always_on = IS_ENABLED(CONFIG_XIAOMI_RUBENS);
 
 static int __init scpsys_always_on_setup(char *str)
 {

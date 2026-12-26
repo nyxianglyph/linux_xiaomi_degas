@@ -36,6 +36,7 @@
 #include <linux/mm.h>
 #include <linux/io.h>
 #include <linux/xaga_marker.h>
+#include <linux/rubens_earlylog.h>
 
 #include <asm/acpi.h>
 #include <asm/fixmap.h>
@@ -561,8 +562,14 @@ static int __init __maybe_unused xaga_i2c_power_on(void)
 	 *   - SPI2_BCLK gate: perao0 @0x11036000+0x3c bit 19, active-low
 	 *     (enable = clear bit, mtk_clk_gate_ops_no_setclr).
 	 *   - SPI_SEL mux: topckgen CLK_CFG_7 @0x10000080 bits 16-18, set
-	 *     parent 0 (tck_26m = 26MHz) to match the fixed-clock stub; latch
-	 *     via CLK_CFG_UPDATE @0x10000004 bit 30 (TOP_MUX_SPI_SHIFT).
+	 *     parent 1 (univpll_d6_d2 = 208MHz) to match the fixed-clock
+	 *     stubs, which mt6895.dtsi now declares at 208MHz; latch via
+	 *     CLK_CFG_UPDATE @0x10000004 bit 30 (TOP_MUX_SPI_SHIFT).  Done
+	 *     here, before any SPI driver probes, so every controller's
+	 *     divider math uses the rate the hardware actually runs at.
+	 *     (Reparenting later, from the fingerprint driver, left spi_ck's
+	 *     cached rate at 26MHz and made the touch controller on spi2
+	 *     program a divider 8x too fast - probe failed with -22.)
 	 *   - SPI2 pins GPIO109(MI)/110(CSB)/111(MO)/112(CLK), mode 1:
 	 *     pin 109-111 -> reg 0x430, pin 112 -> reg 0x440; field bits
 	 *     (pin%8)*4 (109=20,110=24,111=28,112=0).
@@ -583,10 +590,10 @@ static int __init __maybe_unused xaga_i2c_power_on(void)
 		void __iomem *top = ioremap(0x10000000, 0x1000);
 		if (top) {
 			v = readl(top + 0x80);
-			pr_info("XAGA-SPI: CLK_CFG_7=%#x spi_sel=%u (want 0=26M)\n",
+			pr_info("XAGA-SPI: CLK_CFG_7=%#x spi_sel=%u (want 1=univpll_d6_d2, 208 MHz)\n",
 				v, (v >> 16) & 0x7);
 			writel(0x70000, top + 0x88);	/* CLR bits 16-18 */
-			writel(0, top + 0x84);		/* SET parent 0 */
+			writel(1 << 16, top + 0x84);	/* SET parent 1 */
 			writel(BIT(30), top + 0x04);	/* CLK_CFG_UPDATE latch */
 			pr_info("XAGA-SPI: CLK_CFG_7 after=%#x\n",
 				readl(top + 0x80));
@@ -887,6 +894,10 @@ u64 cpu_logical_map(unsigned int cpu)
 {
 	return __cpu_logical_map[cpu];
 }
+
+/* The board DTB embedded by lk-dtb.S, see CONFIG_ARM64_LK_FDT_OVERRIDE. */
+extern char __lk_board_dtb_start[];
+extern char __lk_board_dtb_end[];
 
 /*
  * XAGA: LK populates /chosen/atag,devinfo (the efuse shadow table the MTK
@@ -1189,10 +1200,9 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	early_fixmap_init();
 	early_ioremap_init();
 
-	/* Earliest point the fixmap maps the xaga log_store ring (0x7ffbf000);
-	 * from here on every printk() is mirrored into it, and LK restores the
-	 * region into expdb on the next boot. */
+	/* Arm the independent Rubens early log before DT and initramfs setup. */
 	xaga_marker_early_init();
+	rubens_earlylog_early_init();
 
 	setup_machine_fdt(__fdt_pointer);
 
@@ -1204,13 +1214,15 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * our embedded FDT below and re-read our own. Print it so we can see
 	 * exactly what LK passes (e.g. ramoops.mem_address/...) and decide what
 	 * to keep. */
-	pr_info("XAGA-LK-CMDLINE: %s\n", boot_command_line);
-	xaga_capture_lk_ramoops(boot_command_line);
-	xaga_parse_hwid(boot_command_line);
+	pr_info("LK-CMDLINE: %s\n", boot_command_line);
+	if (!IS_ENABLED(CONFIG_XIAOMI_RUBENS)) {
+		xaga_capture_lk_ramoops(boot_command_line);
+		xaga_parse_hwid(boot_command_line);
+	}
 
 	/*
-	 * XAGA: override the FDT LK handed us (its Android DT) with our own
-	 * embedded mt6895-xiaomi-xaga.dtb. Doing this right after
+	 * Override the FDT LK handed us (its Android DT) with our own
+	 * embedded board DTB (lk-dtb.S). Doing this right after
 	 * setup_machine_fdt() (which already consumed /chosen bootargs and
 	 * /memory from LK's FDT into memblock) means EVERYTHING that follows
 	 * uses OUR tree: early_init_fdt_scan_reserved_mem() in
@@ -1219,12 +1231,11 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * unflatten_device_tree() builds the driver tree from ours.
 	 */
 #ifdef CONFIG_ARM64_LK_FDT_OVERRIDE
-	extern char __lk_board_dtb_start[];
-	extern char __lk_board_dtb_end[];
 	if (acpi_disabled) {
 		pr_info("LK-DTB: overriding LK FDT with embedded board DTB (%d bytes)\n",
 			(int)(__lk_board_dtb_end - __lk_board_dtb_start));
 		initial_boot_params = __lk_board_dtb_start;
+		initial_boot_params_pa = __pa_symbol(__lk_board_dtb_start);
 
 		/*
 		 * LK's cmdline was already captured by setup_machine_fdt()
@@ -1235,7 +1246,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 		 * is built later in start_kernel, so this propagates everywhere.
 		 */
 		early_init_dt_scan_chosen(boot_command_line);
-		pr_info("XAGA-CMDLINE: %s\n", boot_command_line);
+		pr_info("DTB-CMDLINE: %s\n", boot_command_line);
 
 		/*
 		 * Restore the ramoops geometry LK passed, so pstore uses LK's
@@ -1340,7 +1351,8 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	acpi_boot_table_init();
 
 	if (acpi_disabled) {
-		xaga_override_model();
+		if (!IS_ENABLED(CONFIG_XIAOMI_RUBENS))
+			xaga_override_model();
 		unflatten_device_tree();
 	}
 
