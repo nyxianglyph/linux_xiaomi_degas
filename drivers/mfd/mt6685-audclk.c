@@ -38,8 +38,10 @@ void mt6685_set_dcxo(bool enable)
 		return;
 
 	if (enable) {
+		/* Mode 0 follows EN_M; in mode 1 the clock stops with the SoC idle */
 		regmap_update_bits(clk->regmap, MT6685_DCXO_EXTBUF5_CW0,
-				XO_BBCK5_EN_M_MSK_SFT,	0x1 << XO_BBCK5_EN_M_SFT);
+				XO_BBCK5_MODE_MSK_SFT | XO_BBCK5_EN_M_MSK_SFT,
+				0x1 << XO_BBCK5_EN_M_SFT);
 		usleep_range(400, 420);
 	} else {
 		regmap_update_bits(clk->regmap, MT6685_DCXO_EXTBUF5_CW0,
