@@ -336,7 +336,8 @@ static int nxp_nci_i2c_probe(struct i2c_client *client)
 				 NXP_NCI_I2C_DRIVER_NAME, phy);
 	if (r < 0) {
 		nfc_err(&client->dev, "Unable to register IRQ handler\n");
-		nxp_nci_remove(phy->ndev);
+		nxp_nci_unregister(phy->ndev);
+		nci_free_device(phy->ndev);
 	}
 
 	return r;
@@ -346,8 +347,9 @@ static void nxp_nci_i2c_remove(struct i2c_client *client)
 {
 	struct nxp_nci_i2c_phy *phy = i2c_get_clientdata(client);
 
-	nxp_nci_remove(phy->ndev);
+	nxp_nci_unregister(phy->ndev);
 	free_irq(client->irq, phy);
+	nci_free_device(phy->ndev);
 }
 
 static const struct i2c_device_id nxp_nci_i2c_id_table[] = {
