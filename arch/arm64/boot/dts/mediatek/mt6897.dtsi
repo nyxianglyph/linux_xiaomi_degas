@@ -19,6 +19,7 @@
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/phy/phy.h>
+#include <dt-bindings/power/mediatek,mt6897-power.h>
 #include <dt-bindings/gpio/gpio.h>
 
 / {
@@ -357,6 +358,11 @@
 			reg = <0x0 0x1c013000 0x0 0x1000>;
 			#clock-cells = <1>;
 		};
+		imp_iic_wrap_c: syscon@11281000 {
+			compatible = "mediatek,mt6897-imp_iic_wrap_c", "syscon";
+			reg = <0x0 0x11281000 0x0 0x1000>;
+			#clock-cells = <1>;
+		};
 		imp_iic_wrap_n: syscon@11f02000 {
 			compatible = "mediatek,mt6897-imp_iic_wrap_n", "syscon";
 			reg = <0x0 0x11f02000 0x0 0x1000>;
@@ -392,8 +398,13 @@
 				 <&topckgen CLK_TOP_DISP0_SEL>,
 				 <&topckgen CLK_TOP_DISP1_SEL>,
 				 <&topckgen CLK_TOP_OVL0_SEL>,
-				 <&topckgen CLK_TOP_OVL1_SEL>;
-			clock-names = "mm_infra", "disp", "disp1", "ovl", "ovl1";
+				 <&topckgen CLK_TOP_OVL1_SEL>,
+				 <&topckgen CLK_TOP_AUD_INTBUS_SEL>,
+				 <&pericfg CLK_PERAOP_AUDIO_SLV_CK>,
+				 <&pericfg CLK_PERAOP_AUDIO_MST_CK>,
+				 <&pericfg CLK_PERAOP_AUDIO_INTBUS_CK>;
+			clock-names = "mm_infra", "disp", "disp1", "ovl", "ovl1",
+				      "audio", "audio-0", "audio-1", "audio-2";
 		};
 		hwv: syscon@10320000 {
 			compatible = "mediatek,mt6897-hwv", "syscon";
@@ -440,6 +451,88 @@
 			#size-cells = <0>;
 			status = "disabled";
 		};
+		gps: gps@18000000 {
+			compatible = "mediatek,mt6897-gps";
+			reg = <0x0 0x18000000 0x0 0x100000>,
+			      <0x0 0x18c00000 0x0 0x100000>,
+			      <0x0 0x1c000000 0x0 0x4>,
+			      <0x0 0x1cc03028 0x0 0x4>,
+			      <0x0 0x1cc03030 0x0 0x4>,
+			      <0x0 0x1cc030cc 0x0 0x28>;
+			reg-names = "conn_infra_base", "conn_gps_base",
+				    "status_dummy_cr", "tia2_gps_on",
+				    "tia2_gps_rc_sel", "tia2_gps_debug";
+			interrupts = <GIC_SPI 604 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 605 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 606 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 607 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 608 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 609 IRQ_TYPE_LEVEL_HIGH 0>,
+				     <GIC_SPI 610 IRQ_TYPE_LEVEL_HIGH 0>;
+			/* the last 1 MiB of the CONNSYS EMI */
+			emi-addr = <0x0 0x88a00000>;
+			emi-size = <0x100000>;
+			b13b14-status-addr = <0x1c000008>;
+			status = "disabled";
+		};
+
+		afe: audio-controller@11050000 {
+			compatible = "mediatek,mt6897-afe";
+			reg = <0x0 0x11050000 0x0 0x9000>;
+			interrupts = <GIC_SPI 257 IRQ_TYPE_LEVEL_HIGH 0>;
+			power-domains = <&scpsys MT6897_POWER_DOMAIN_AUDIO>;
+			mediatek,topckgen = <&topckgen>;
+			clocks = <&topckgen CLK_TOP_AUD_INTBUS_SEL>,
+				 <&topckgen CLK_TOP_AUDIO_H_SEL>,
+				 <&topckgen CLK_TOP_AUD_1_SEL>,
+				 <&topckgen CLK_TOP_AUD_2_SEL>,
+				 <&topckgen CLK_TOP_AUD_ENGEN1_SEL>,
+				 <&topckgen CLK_TOP_AUD_ENGEN2_SEL>,
+				 <&topckgen CLK_TOP_APLL1>,
+				 <&topckgen CLK_TOP_APLL2>,
+				 <&topckgen CLK_TOP_APLL1_D2>,
+				 <&topckgen CLK_TOP_APLL2_D2>,
+				 <&topckgen CLK_TOP_APLL1_D4>,
+				 <&topckgen CLK_TOP_APLL2_D4>,
+				 <&topckgen CLK_TOP_TCK_26M_MX9>;
+			clock-names = "top_aud_intbus", "top_aud_h",
+				      "top_aud_1", "top_aud_2",
+				      "top_aud_eng1", "top_aud_eng2",
+				      "apll1", "apll2",
+				      "apll1_d2", "apll2_d2",
+				      "apll1_d4", "apll2_d4",
+				      "clk26m";
+			status = "disabled";
+		};
+
+		i2c6: i2c@11280000 {
+			compatible = "mediatek,mt6897-i2c";
+			reg = <0x0 0x11280000 0x0 0x1000>,
+			      <0x0 0x11300600 0x0 0x80>;
+			interrupts = <GIC_SPI 192 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&imp_iic_wrap_c CLK_IMPC_AP_CLOCK>,
+				 <&pericfg CLK_PERAOP_DMA_BCLK>;
+			clock-names = "main", "dma";
+			clock-div = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
+		i2c11: i2c@11b73000 {
+			compatible = "mediatek,mt6897-i2c";
+			reg = <0x0 0x11b73000 0x0 0x1000>,
+			      <0x0 0x11300a00 0x0 0x80>;
+			interrupts = <GIC_SPI 197 IRQ_TYPE_LEVEL_HIGH 0>;
+			clocks = <&imp_iic_wrap_en CLK_IMPEN_AP_CLOCK_I2C11>,
+				 <&pericfg CLK_PERAOP_DMA_BCLK>;
+			clock-names = "main", "dma";
+			clock-div = <1>;
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		i2c3: i2c@11f00000 {
 			compatible = "mediatek,mt6897-i2c";
 			reg = <0x0 0x11f00000 0x0 0x1000>,
@@ -551,6 +644,13 @@
 				interrupts = <4>;
 				interrupt-controller;
 				#interrupt-cells = <2>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				boot-phase@a0d {
+					compatible = "mediatek,mt6363-boot-phase";
+					reg = <0xa0d>;
+				};
 
 				mt6363keys: mt6363keys {
 					compatible = "mediatek,mt6363-keys";

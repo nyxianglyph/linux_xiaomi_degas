@@ -18,6 +18,7 @@
 #include "mt6897.dtsi"
 #include "mt6897-xiaomi-degas-reserved.dtsi"
 #include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/clock/mt6897-clk.h>
 #include <dt-bindings/interrupt-controller/irq.h>
@@ -79,6 +80,52 @@
 	};
 
 	/* USB 3.3V rail: LK powers it for fastboot and leaves it on. */
+	ir-led {
+		compatible = "gpio-ir-tx";
+		gpios = <&pio 119 GPIO_ACTIVE_HIGH>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&ir_pins>;
+	};
+
+	/* Sensor bus of the SCP; no SCP firmware runs here, so bit-bang it. */
+	spi-0 {
+		compatible = "spi-gpio";
+		#address-cells = <1>;
+		#size-cells = <0>;
+		sck-gpios = <&pio 54 GPIO_ACTIVE_HIGH>;
+		cs-gpios = <&pio 55 GPIO_ACTIVE_LOW>;
+		miso-gpios = <&pio 56 GPIO_ACTIVE_HIGH>;
+		mosi-gpios = <&pio 57 GPIO_ACTIVE_HIGH>;
+		num-chipselects = <1>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&sensor_spi_pins>;
+
+		imu@0 {
+			compatible = "st,lsm6dsv";
+			reg = <0>;
+			spi-max-frequency = <1000000>;
+			mount-matrix = "-1", "0", "0",
+				       "0", "-1", "0",
+				       "0", "0", "1";
+		};
+	};
+
+	sound {
+		compatible = "xiaomi,degas-sound";
+		mediatek,platform = <&afe>;
+		audio-routing = "Speaker", "Left DAC Output",
+				"Speaker", "Right DAC Output",
+				"AIN0", "Internal Mic";
+
+		codec {
+			sound-dai = <&speaker_left>, <&speaker_right>;
+		};
+
+		mic-codec {
+			sound-dai = <&mt6368codec 0>;
+		};
+	};
+
 	vusb33: regulator-vusb33 {
 		compatible = "regulator-fixed";
 		regulator-name = "vusb33";
@@ -113,6 +160,16 @@
 &spmi {
 	status = "okay";
 
+	/* Clock IC; its XO_BBCK5 buffer clocks the audio codec. */
+	clock-ic@9 {
+		compatible = "mediatek,mt6685";
+		reg = <9 0>;
+
+		audclk {
+			compatible = "mediatek,mt6685-audclk";
+		};
+	};
+
 	/* Second PMIC; interrupt mode so its regulator cell is created. */
 	mt6368: pmic@5 {
 		compatible = "mediatek,mt6368";
@@ -125,6 +182,14 @@
 			mt6368_vtp: VTP {
 				regulator-compatible = "VTP";
 				regulator-name = "mt6368_vtp";
+				regulator-min-microvolt = <1800000>;
+				regulator-max-microvolt = <1800000>;
+			};
+
+			/* analog supply of the audio codec */
+			mt6368_vaud18: VAUD18 {
+				regulator-compatible = "VAUD18";
+				regulator-name = "mt6368_vaud18";
 				regulator-min-microvolt = <1800000>;
 				regulator-max-microvolt = <1800000>;
 			};
@@ -160,6 +225,35 @@
 
 		mt6368-consys {
 			compatible = "mediatek,mt6368-consys";
+		};
+
+		mt6368_auxadc: mt6368-auxadc {
+			compatible = "mediatek,mt6368-auxadc";
+			#io-channel-cells = <1>;
+
+			hpofs_cal {
+				channel = <12>;
+				avg-num = <256>;
+			};
+		};
+
+		mt6368_efuse: mt6368-efuse {
+			compatible = "mediatek,mt6368-efuse";
+			#address-cells = <1>;
+			#size-cells = <1>;
+		};
+
+		/* the driver looks this node up by name */
+		mt6368codec: mt6368codec {
+			compatible = "mediatek,mt6368-sound";
+			#sound-dai-cells = <1>;
+			mediatek,dmic-mode = <0>;
+			mediatek,mic-type = <3 3 3>;
+			mt6368_vaud18-supply = <&mt6368_vaud18>;
+			io-channels = <&mt6368_auxadc 12>;
+			io-channel-names = "pmic_hpofs_cal";
+			nvmem = <&mt6368_efuse>;
+			nvmem-names = "pmic-hp-efuse";
 		};
 	};
 };
@@ -299,6 +393,26 @@
 
 &wifi {
 	memory-region = <&wifi_reserve>;
+	status = "okay";
+};
+
+&bt {
+	status = "okay";
+};
+
+&gps {
+	pinctrl-names = "default",
+			"gps_l1_lna_disable", "gps_l1_lna_dsp_ctrl",
+			"gps_l1_lna_enable",
+			"gps_l5_lna_disable", "gps_l5_lna_dsp_ctrl",
+			"gps_l5_lna_enable";
+	pinctrl-0 = <>;
+	pinctrl-1 = <&gps_l1_lna_off>;
+	pinctrl-2 = <&gps_l1_lna_dsp>;
+	pinctrl-3 = <&gps_l1_lna_on>;
+	pinctrl-4 = <&gps_l5_lna_off>;
+	pinctrl-5 = <&gps_l5_lna_dsp>;
+	pinctrl-6 = <&gps_l5_lna_on>;
 	status = "okay";
 };
 
@@ -568,12 +682,122 @@
 	};
 };
 
+&afe {
+	pinctrl-names = "default";
+	pinctrl-0 = <&aud_pins>, <&i2s0_pins>;
+	status = "okay";
+};
+
 &pio {
+	/* link to the MT6368 codec */
+	aud_pins: aud-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO222__FUNC_AUD_CLK_MOSI>,
+				 <PINMUX_GPIO223__FUNC_AUD_SYNC_MOSI>,
+				 <PINMUX_GPIO224__FUNC_AUD_DAT_MOSI0>,
+				 <PINMUX_GPIO225__FUNC_AUD_DAT_MOSI1>,
+				 <PINMUX_GPIO229__FUNC_AUD_DAT_MISO0>,
+				 <PINMUX_GPIO230__FUNC_AUD_DAT_MISO1>,
+				 <PINMUX_GPIO231__FUNC_AUD_DAT_MISO2>;
+			bias-disable;
+		};
+	};
+
+	/* speaker amplifiers */
+	i2s0_pins: i2s0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO15__FUNC_I2SIN0_BCK>,
+				 <PINMUX_GPIO16__FUNC_I2SIN0_LRCK>,
+				 <PINMUX_GPIO17__FUNC_I2SIN0_DI>;
+			bias-disable;
+		};
+
+		pins-do {
+			pinmux = <PINMUX_GPIO18__FUNC_I2SOUT0_DO>;
+			bias-pull-down;
+		};
+	};
+
+	i2c6_pins: i2c6-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO149__FUNC_SCL6>,
+				 <PINMUX_GPIO150__FUNC_SDA6>;
+			/* no pull-ups on the board, the bus hangs without these */
+			bias-pull-up = <MTK_PULL_SET_RSEL_111>;
+		};
+	};
+
+	ir_pins: ir-pins {
+		pins-led {
+			pinmux = <PINMUX_GPIO119__FUNC_GPIO119>;
+			bias-disable;
+		};
+	};
+
+	sensor_spi_pins: sensor-spi-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO54__FUNC_GPIO54>,
+				 <PINMUX_GPIO55__FUNC_GPIO55>,
+				 <PINMUX_GPIO56__FUNC_GPIO56>,
+				 <PINMUX_GPIO57__FUNC_GPIO57>;
+		};
+	};
+
+	gps_l1_lna_off: gps-l1-lna-off-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO190__FUNC_GPIO190>;
+			output-low;
+		};
+	};
+
+	gps_l1_lna_dsp: gps-l1-lna-dsp-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO190__FUNC_GPS_L1_ELNA_EN>;
+		};
+	};
+
+	gps_l1_lna_on: gps-l1-lna-on-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO190__FUNC_GPIO190>;
+			output-high;
+		};
+	};
+
+	gps_l5_lna_off: gps-l5-lna-off-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO191__FUNC_GPIO191>;
+			output-low;
+		};
+	};
+
+	gps_l5_lna_dsp: gps-l5-lna-dsp-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO191__FUNC_GPS_L5_ELNA_EN>;
+		};
+	};
+
+	gps_l5_lna_on: gps-l5-lna-on-pins {
+		pins-lna {
+			pinmux = <PINMUX_GPIO191__FUNC_GPIO191>;
+			output-high;
+		};
+	};
+
+	i2c11_pins: i2c11-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO159__FUNC_SCL11>,
+				 <PINMUX_GPIO160__FUNC_SDA11>;
+			/* no pull-ups on the board, the bus hangs without these */
+			bias-pull-up = <MTK_PULL_SET_RSEL_111>;
+		};
+	};
+
 	i2c0_pins: i2c0-pins {
 		pins-bus {
 			pinmux = <PINMUX_GPIO137__FUNC_SCL0>,
 				 <PINMUX_GPIO138__FUNC_SDA0>;
-			bias-disable;
+			/* no pull-ups on the board, the bus hangs without these */
+			bias-pull-up = <MTK_PULL_SET_RSEL_111>;
 		};
 	};
 
@@ -631,6 +855,54 @@
 };
 
 /* FocalTech FT3683 touchscreen; iovdd is the MT6368 VTP rail */
+&i2c6 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6_pins>;
+	status = "okay";
+
+	speaker_left: amplifier@34 {
+		compatible = "awinic,aw88261";
+		reg = <0x34>;
+		#sound-dai-cells = <0>;
+		sound-name-prefix = "Left";
+		/* shared with the panel bias IC, which works at either level */
+		reset-gpios = <&pio 64 GPIO_ACTIVE_LOW>;
+		awinic,audio-channel = <0>;
+	};
+
+	speaker_right: amplifier@35 {
+		compatible = "awinic,aw88261";
+		reg = <0x35>;
+		#sound-dai-cells = <0>;
+		sound-name-prefix = "Right";
+		reset-gpios = <&pio 63 GPIO_ACTIVE_LOW>;
+		awinic,audio-channel = <1>;
+	};
+};
+
+&i2c11 {
+	clock-frequency = <400000>;
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c11_pins>;
+	status = "okay";
+
+	flash-led-controller@63 {
+		compatible = "ti,lm3644";
+		reg = <0x63>;
+		enable-gpios = <&pio 62 GPIO_ACTIVE_HIGH>;
+
+		/* limits are the combined current of both LEDs */
+		led {
+			function = LED_FUNCTION_FLASH;
+			color = <LED_COLOR_ID_WHITE>;
+			led-max-microamp = <150000>;
+			flash-max-microamp = <1000000>;
+			flash-max-timeout-us = <400000>;
+		};
+	};
+};
+
 &spi2 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&spi2_pins>;
