@@ -76,6 +76,7 @@
 #define HCI_CMD_DY_ADJ_PWR_SET		0x02
 
 /* sleep parameter */
+#define EMI_DUMP_LEN			(128)
 #define USLEEP_1MS_L			(1000)
 #define USLEEP_1MS_H			(1100)
 #define USLEEP_5MS_L			(5000)
@@ -397,8 +398,13 @@ struct btmtk_btif_dev {
 	/* blank status */
 	int32_t		blank_state;
 
+#if SUPPORT_BEIF
+	/* allows the firmware to sleep once power-on has settled */
+	struct delayed_work normal_sleep_work;
+#else
 	/* btif deep idle ctrl */
 	struct btif_deepidle_ctrl btif_dpidle_ctrl;
+#endif
 
 };
 
@@ -507,6 +513,9 @@ static inline int osal_strtol(const char *str, unsigned int adecimal, long *res)
  */
 #define HCI_EV_VENDOR			0xff
 
+#if SUPPORT_BEIF
+void btmtk_set_beif_reg(void);
+#endif
 int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal);
 int32_t btmtk_set_power_off(struct hci_dev *hdev, u_int8_t for_precal);
 int btmtk_btif_internal_trx (uint8_t *buf, uint32_t count, BT_RX_EVT_HANDLER_CB cb, bool send_to_stack, bool is_blocking);

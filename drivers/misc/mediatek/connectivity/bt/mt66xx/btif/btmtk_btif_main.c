@@ -19,7 +19,11 @@
 #include "btmtk_chip_if.h"
 #include "btmtk_dbg_tp_evt_if.h"
 #include "conninfra.h"
+#if SUPPORT_BEIF
+#include "btmtk_beif.h"
+#else
 #include "mtk_btif_exp.h"
+#endif
 #include "connectivity_build_in_adapter.h"
 #include "connsys_debug_utility.h"
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 10, 0)
@@ -58,8 +62,10 @@ uint8_t *p_bgfsys_base_addr;
 extern bool g_bt_trace_pt;
 extern struct btmtk_dev *g_sbdev;
 
+#if (SUPPORT_BEIF == 0)
 static unsigned long g_btif_id; /* The user identifier to operate btif */
 struct task_struct *g_btif_rxd_thread;
+#endif
 struct btmtk_btif_dev g_btif_dev;
 struct bt_dbg_st g_bt_dbg_st;
 static struct work_struct internal_trx_work;
@@ -315,12 +321,14 @@ static void btmtk_pm_notify_unregister(void)
 void btmtk_cif_dump_fw_no_rsp(unsigned int flag)
 {
 	BTMTK_WARN("%s! [%u]", __func__, flag);
+#if (SUPPORT_BEIF == 0)
 	if (!g_btif_id) {
 		BTMTK_ERR("NULL BTIF ID reference!");
 	} else {
 		if (flag & BT_BTIF_DUMP_OWN_CR)
+#endif
 			bt_dump_cif_own_cr();
-
+#if (SUPPORT_BEIF == 0)
 		if (flag & BT_BTIF_DUMP_REG)
 			mtk_wcn_btif_dbg_ctrl(g_btif_id, BTIF_DUMP_BTIF_REG);
 
@@ -330,15 +338,21 @@ void btmtk_cif_dump_fw_no_rsp(unsigned int flag)
 		if (flag & BT_BTIF_DUMP_DMA)
 			mtk_wcn_btif_dbg_ctrl(g_btif_id, BTIF_DUMP_DMA_VFIFO);
 	}
+#endif
 }
 
 
 void btmtk_cif_dump_rxd_backtrace(void)
 {
+#if SUPPORT_BEIF
+	beif_dump_tx_last_data(EMI_DUMP_LEN);
+	beif_dump_rx_last_data(EMI_DUMP_LEN);
+#else
 	if (!g_btif_rxd_thread)
 		BTMTK_ERR("g_btif_rxd_thread == NULL");
 	else
 		KERNEL_show_stack(g_btif_rxd_thread, NULL);
+#endif
 }
 
 
@@ -356,11 +370,17 @@ void btmtk_cif_dump_rxd_backtrace(void)
 void btmtk_cif_dump_btif_tx_no_rsp(void)
 {
 	BTMTK_INFO("%s", __func__);
+#if SUPPORT_BEIF
+	beif_check_header();
+	beif_print_tx_log();
+	beif_print_rx_log();
+#else
 	if (!g_btif_id) {
 		BTMTK_ERR("NULL BTIF ID reference!");
 	} else {
 		mtk_wcn_btif_dbg_ctrl(g_btif_id, BTIF_DUMP_BTIF_IRQ);
 	}
+#endif
 }
 
 /*
@@ -885,7 +905,7 @@ void bt_pwrctrl_register_evt(void)
 *                        B T I F  F U N C T I O N S
 ********************************************************************************
 */
-#if SUPPORT_BT_THREAD
+#if SUPPORT_BT_THREAD && (SUPPORT_BEIF == 0)
 static void btmtk_btif_enter_deep_idle(struct work_struct *pwork)
 {
 	int32_t ret = 0;
@@ -1170,7 +1190,30 @@ int32_t btmtk_send_data(struct hci_dev *hdev, uint8_t *buf, uint32_t count)
 
 	return count;
 }
+#if SUPPORT_BEIF
+static int32_t btmtk_notify_fw(void)
+{
+	// ap2conn_btif0_wakeup_out_b
+	btmtk_set_beif_reg();
+	return 0;
+}
 
+int32_t btmtk_wcn_beif_init(void)
+{
+	struct beif_info_t s_info;
+	phys_addr_t emi_ap_phy_base;
+	conninfra_get_phy_addr(&emi_ap_phy_base, NULL);
+	if (emi_ap_phy_base != 0) {
+		s_info.rx_cb = bt_receive_data_cb;
+		s_info.notify_fw_cb = btmtk_notify_fw;
+		s_info.addr = emi_ap_phy_base + BEIF_EMI_OFFSET;
+		s_info.size = BEIF_EMI_SIZE;
+		return beif_init(&s_info);
+	}
+	BTMTK_ERR("%s: no CONNSYS EMI address", __func__);
+	return -ENODEV;
+}
+#endif
 /* btmtk_wcn_btif_open
 
  *
@@ -1184,6 +1227,14 @@ int32_t btmtk_send_data(struct hci_dev *hdev, uint8_t *buf, uint32_t count)
 int32_t btmtk_wcn_btif_open(void)
 {
 	int32_t ret = 0;
+#if SUPPORT_BEIF
+	ret = beif_reset();
+	if (ret) {
+		BTMTK_ERR("BT open BEIF failed(%d)", ret);
+		return -1;
+	}
+	BTMTK_DBG("BT open BEIF OK");
+#else
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 	struct btif_deepidle_ctrl *idle_ctrl = &cif_dev->btif_dpidle_ctrl;
 
@@ -1225,6 +1276,7 @@ int32_t btmtk_wcn_btif_open(void)
 #endif
 
 	BTMTK_DBG("BT open BTIF OK");
+#endif
 	return 0;
 }
 
@@ -1241,6 +1293,14 @@ int32_t btmtk_wcn_btif_open(void)
 int32_t btmtk_wcn_btif_close(void)
 {
 	int32_t ret = 0;
+#if SUPPORT_BEIF
+	ret = beif_deinit();
+	if (ret) {
+		BTMTK_ERR("BT close BEIF failed(%d)", ret);
+		return -1;
+	}
+	BTMTK_DBG("BT close BEIF OK");
+#else
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 
 	if (!g_btif_id) {
@@ -1268,6 +1328,7 @@ int32_t btmtk_wcn_btif_close(void)
 		return -1;
 	}
 	BTMTK_DBG("BT close BTIF OK");
+#endif
 	return 0;
 
 }
@@ -1363,11 +1424,12 @@ int btmtk_btif_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb, int delay, 
 
 	BTMTK_DBG_RAW(cmd, cmd_len, "%s: len[%d] TX: ", __func__, cmd_len);
 
+#if (SUPPORT_BEIF == 0)
 	if (!g_btif_id) {
 		BTMTK_ERR("NULL BTIF ID reference!");
 		return -1;
 	}
-
+#endif
 	add_dump_packet(cmd, cmd_len, TX);
 
 #if (DRIVER_CMD_CHECK == 1)
@@ -1390,12 +1452,20 @@ int btmtk_btif_send_cmd(struct btmtk_dev *bdev, struct sk_buff *skb, int delay, 
 	while (tx_len > 0 && _retry < retry) {
 		if (_retry++ > 0)
 			usleep_range(USLEEP_5MS_L, USLEEP_5MS_H);
-
+#if SUPPORT_BEIF
+		ret = beif_send_data(cmd, tx_len);
+		if (ret < 0) {
+			// beif_print_tx_log();
+			BTMTK_ERR("BEIF write failed(%d) on retry(%d)", ret, _retry-1);
+			return -1;
+		}
+#else
 		ret = mtk_wcn_btif_write(g_btif_id, cmd, tx_len);
 		if (ret < 0) {
 			BTMTK_ERR("BTIF write failed(%d) on retry(%d)", ret, _retry-1);
 			return -1;
 		}
+#endif
 		tx_len -= ret;
 		wr_count += ret;
 		cmd += ret;
@@ -1559,8 +1629,20 @@ int btmtk_cif_send_calibration(struct btmtk_dev *bdev)
 	return btmtk_intcmd_wmt_calibration(bdev->hdev);
 }
 
+#if SUPPORT_BEIF
+static void btmtk_set_normal_sleep(struct work_struct *work)
+{
+	struct btmtk_btif_dev *cif_dev = g_sbdev->cif_dev;
+
+	if (cif_dev->bt_state != FUNC_OFF) {
+		cif_dev->psm.force_on = FALSE;
+		btmtk_set_sleep(g_sbdev->hdev, FALSE);
+	}
+}
+#endif
+
 #if (USE_DEVICE_NODE == 0)
-#define BT_ADDR_FIRMWARE	"mediatek/mt6895/BT_Addr"
+#define BT_ADDR_FIRMWARE	"mediatek/mt" __stringify(CONNAC20_CHIPID) "/BT_Addr"
 #define BT_ADDR_RETRY_MS	250
 #define BT_ADDR_MAX_RETRIES	480
 
@@ -1670,7 +1752,9 @@ static int btmtk_cif_probe(struct platform_device *pdev)
 	/* 5. Init semaphore */
 	sema_init(&cif_dev->halt_sem, 1);
 	sema_init(&cif_dev->internal_cmd_sem, 1);
+#if (SUPPORT_BEIF == 0)
 	sema_init(&cif_dev->btif_dpidle_ctrl.sem, 1);
+#endif
 	sema_init(&cif_dev->cmd_tout_sem, 1);
 
 #if SUPPORT_BT_THREAD
@@ -1702,6 +1786,11 @@ static int btmtk_cif_probe(struct platform_device *pdev)
 
 	/* 11. Init internal trx work */
 	INIT_WORK(&internal_trx_work, btmtk_btif_internal_trx_work);
+
+#if SUPPORT_BEIF
+	/* 12. Init normal sleep work */
+	INIT_DELAYED_WORK(&cif_dev->normal_sleep_work, btmtk_set_normal_sleep);
+#endif
 
 	/* Register callbacks to conninfra driver */
 	conninfra_sub_drv_ops_register(CONNDRV_TYPE_BT, &bt_drv_cbs);
@@ -1810,6 +1899,12 @@ int btmtk_cif_register(void)
 	hook.log_hold_sem = btmtk_connsys_log_hold_sem;
 	hook.log_release_sem = btmtk_connsys_log_release_sem;
 	btmtk_reg_hif_hook(&hook);
+
+#if SUPPORT_BEIF
+	ret = btmtk_wcn_beif_init();
+	if (ret)
+		return ret;
+#endif
 
 #if (USE_DEVICE_NODE == 1)
 	ret = btmtk_cif_probe(NULL);
@@ -1961,9 +2056,13 @@ int32_t btmtk_tx_thread(void * arg)
 			 *
 			 *  All need to execute the Wakeup procedure.
 			 */
+#if (SUPPORT_BEIF == 0)
 			btmtk_btif_dpidle_ctrl(FALSE);
 
 			bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#else
+			bt_hold_wake_lock(&cif_dev->psm.wake_lock);
+#endif
 			wakeup_ret = btmtk_cif_fw_own_clr();
 			if (wakeup_ret) {
 				/*
@@ -1972,8 +2071,12 @@ int32_t btmtk_tx_thread(void * arg)
 				 * so we can assume that FW is asserted from driver view
 				 * and trigger reset directly
 				 */
+#if (SUPPORT_BEIF == 0)
 				bt_enable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
 				btmtk_btif_dpidle_ctrl(TRUE);
+#else
+				bt_release_wake_lock(&cif_dev->psm.wake_lock);
+#endif
 				/* check current bt_state to prevent from conflict
 				 * resetting b/w subsys reset & whole chip reset
 				 */
@@ -2063,7 +2166,22 @@ int32_t btmtk_tx_thread(void * arg)
 			 */
 			if (cif_dev->bt_state == FUNC_ON && cmd_list_isempty() &&
 			   psm->sleep_flag && !psm->force_on) {
-
+#if SUPPORT_BEIF
+				// wait if beif tx is not finish yet
+				for (ii = 0; ii < 5; ii++) {
+					if (beif_is_tx_complete() > 0)
+						break;
+					else
+						usleep_range(USLEEP_1MS_L, USLEEP_1MS_H);
+					if (ii == 4)
+						BTMTK_INFO("%s beif_is_tx_complete run 5 times", state_tag);
+				}
+				// re-run while loop
+				if (ii == 4) {
+					BTMTK_INFO("%s beif_is_tx_complete run 5 times", state_tag);
+					break;
+				}
+#else
 				// wait if btif tx is not finish yet
 				for (ii = 0; ii < 5; ii++) {
 					if (mtk_btif_is_tx_complete(g_btif_id) > 0)
@@ -2078,6 +2196,7 @@ int32_t btmtk_tx_thread(void * arg)
 					BTMTK_INFO("%s mtk_btif_is_tx_complete run 5 times", state_tag);
 					break;
 				}
+#endif
 
 				sleep_ret = btmtk_cif_fw_own_set();
 				if (sleep_ret) {
@@ -2088,8 +2207,12 @@ int32_t btmtk_tx_thread(void * arg)
 						BTMTK_WARN("%s bt_state [%d] is not FUNC_ON, skip reset", state_tag, cif_dev->bt_state);
 					break;
 				} else {
+#if (SUPPORT_BEIF == 0)
 					bt_enable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
 					btmtk_btif_dpidle_ctrl(TRUE);
+#else
+					bt_release_wake_lock(&cif_dev->psm.wake_lock);
+#endif
 					psm->state = PSM_ST_SLEEP;
 				}
 			}

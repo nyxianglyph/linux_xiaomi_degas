@@ -54,6 +54,9 @@
 #define BGF_OFF_PWR_ACK_B				BIT(24)
 #define BGF_OFF_PWR_ACK_S				BIT(0)
 
+#define CONN_INFRA_RGU_ON_SEMA_M1_SW_RST_B	(CONN_INFRA_RGU_START + 0x015C)
+#define SEMA_M1_SW_RST_B			BIT(0)
+
 /*
  * ConnInfra CFG Region
  * 0x18001000
@@ -143,6 +146,7 @@
 
 #define BGF_SW_IRQ_RESET_ADDR				(0x1803F014)
 #define BGF_SW_IRQ_STATUS				(0x1803F010)
+#define BGF_FW2AP_NOTIFY				BIT(3)
 #define BGF_WHOLE_CHIP_RESET				BIT(2)
 #define BGF_SUBSYS_CHIP_RESET				BIT(1)
 #define BGF_FW_LOG_NOTIFY				BIT(0)
@@ -152,6 +156,10 @@
 #define BGF_IP_VERSION					(BGF_REG_INFO_BASE_ADDR)
 #define BGF_IP_VER_ID					0x02080000
 
+#define BGF_MCUCIRQ 					(0x1803F00C)
+#define BGF_BTIF0_WAKEUP_OUT_B				(BIT(0) | BIT(1))
+#define BEIF_EMI_OFFSET					(0xBA0000)
+#define BEIF_EMI_SIZE					(1024*32)
 
 /*
  * BGF Info base address
@@ -180,7 +188,7 @@
 #define CONN_INFRA_CFG_ID		(0x02050400)
 
 #define MET_EMI_ADDR	(0x2BC00)
-#define BT_SSPM_TIMER	(0x1c011008)
+#define BT_SSPM_TIMER	(0x1cc11008)
 
 /*********************************************************************
 *
@@ -889,6 +897,8 @@ static inline int32_t bgfsys_get_sw_irq_status(void)
 		bt_write_cr(BGF_SW_IRQ_RESET_ADDR, BGF_FW_LOG_NOTIFY, TRUE);
 	} else if (value &  BGF_WHOLE_CHIP_RESET){
 		bt_write_cr(BGF_SW_IRQ_RESET_ADDR, BGF_WHOLE_CHIP_RESET, TRUE);
+	} else if (value & BGF_FW2AP_NOTIFY){
+		bt_write_cr(BGF_SW_IRQ_RESET_ADDR, BGF_FW2AP_NOTIFY, TRUE);
 	}
 
 	return value;
@@ -1435,6 +1445,10 @@ static inline int32_t bgfsys_power_off(void)
 
 	for (addr = 0x18071200; addr <= 0x18071260; addr += 4)
 		bt_write_cr(addr, 0x1, TRUE);
+
+	/* release BTSYS semaphore (total 25 with 1 CR) */
+	CLR_BIT(CONN_INFRA_RGU_ON_SEMA_M1_SW_RST_B, SEMA_M1_SW_RST_B);
+	SET_BIT(CONN_INFRA_RGU_ON_SEMA_M1_SW_RST_B, SEMA_M1_SW_RST_B);
 
 	/* clear bt_emi_req */
 	addr = 0x18011118;

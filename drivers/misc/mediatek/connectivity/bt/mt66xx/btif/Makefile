@@ -4,8 +4,12 @@
 
 ifeq ($(CONFIG_MTK_COMBO_CHIP_CONSYS_6897),y)
 BT_PLATFORM := 6897
+# HCI runs over a ring buffer in the CONNSYS EMI, and LK loads the firmware
+# from the connsys_bt partition.
+ccflags-y += -D SUPPORT_BEIF=1 -D SUPPORT_BIN2IMG=1
 else
 BT_PLATFORM := 6895
+ccflags-y += -D SUPPORT_BEIF=0 -D SUPPORT_BIN2IMG=0
 endif
 
 ccflags-y += -D FW_LOG_DEFAULT_ON=0
@@ -36,7 +40,7 @@ ccflags-y += -I$(BTIF_SRC)/common/inc
 ccflags-y += -I$(MODULE_SRC)/include
 ccflags-y += -I$(MODULE_SRC)/include/btif
 
-obj-$(CONFIG_MTK_BTIF) += bt_drv_$(BT_PLATFORM).o
+obj-$(CONFIG_MTK_COMBO_BT) += bt_drv_$(BT_PLATFORM).o
 
 bt_drv_$(BT_PLATFORM)-y := \
 btmtk_dbg.o \
@@ -47,4 +51,6 @@ btmtk_char_dev.o \
 ../btmtk_main.o \
 btmtk_mt66xx.o \
 btmtk_btif_main.o \
+btmtk_beif.o \
+btmtk_beif_plat.o \
 btmtk_queue.o

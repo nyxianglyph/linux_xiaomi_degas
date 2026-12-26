@@ -8,6 +8,8 @@
 #include <linux/proc_fs.h>
 #include <linux/gpio.h>
 #include <linux/of.h>
+#include <linux/sched.h>
+#include <uapi/linux/sched/types.h>
 
 #include "btmtk_define.h"
 #include "btmtk_chip_if.h"
@@ -300,8 +302,7 @@ int bt_dbg_set_rt_thread(int par1, int par2, int par3)
 
 int bt_dbg_set_rt_thread_runtime(int par1, int par2, int par3)
 {
-	struct sched_param params;
-	int policy = 0;
+	struct sched_attr attr = { .size = sizeof(attr) };
 	int ret = 0;
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 
@@ -313,10 +314,10 @@ int bt_dbg_set_rt_thread_runtime(int par1, int par2, int par3)
 		BTMTK_INFO("%s: parameter not allow!", __func__);
 		return 0;
 	}
-	policy = par2;
-	params.sched_priority = par3;
-	ret = sched_setscheduler(cif_dev->tx_thread, policy, &params);
-	BTMTK_INFO("%s: ret[%d], policy[%d], sched_priority[%d]", __func__, ret, policy, params.sched_priority);
+	attr.sched_policy = par2;
+	attr.sched_priority = par3;
+	ret = sched_setattr_nocheck(cif_dev->tx_thread, &attr);
+	BTMTK_INFO("%s: ret[%d], policy[%d], sched_priority[%d]", __func__, ret, par2, par3);
 
 	return 0;
 }

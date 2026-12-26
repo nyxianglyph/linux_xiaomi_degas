@@ -12,6 +12,9 @@
 #include "btmtk_chip_if.h"
 #include "conninfra.h"
 #include "connsys_debug_utility.h"
+#if SUPPORT_BEIF
+#include "btmtk_beif.h"
+#endif
 
 /*******************************************************************************
 *				C O N S T A N T S
@@ -36,7 +39,9 @@ unsigned long long irq_timer[12] = {0};
 ********************************************************************************
 */
 extern struct btmtk_dev *g_sbdev;
+#if (SUPPORT_BEIF == 0)
 static struct bt_irq_ctrl bgf2ap_btif_wakeup_irq = {.name = "BTIF_WAKEUP_IRQ"};
+#endif
 static struct bt_irq_ctrl bgf2ap_sw_irq = {.name = "BGF_SW_IRQ"};
 static struct bt_irq_ctrl bt_conn2ap_sw_irq = {.name = "BUS_SW_IRQ"};
 static struct bt_irq_ctrl *bt_irq_table[BGF2AP_IRQ_MAX];
@@ -125,8 +130,11 @@ void bt_bgf2ap_irq_handler(void)
 
 	if (bgf_status == RET_SWIRQ_ST_FAIL)
 		return;
-
+#if SUPPORT_BEIF
+	if (bgf_status && !(bgf_status & (BGF_FW_LOG_NOTIFY | BGF_FW2AP_NOTIFY ))) {
+#else
 	if (bgf_status && !(bgf_status & BGF_FW_LOG_NOTIFY)) {
+#endif
 		BTMTK_INFO("bgf_status = 0x%08x", bgf_status);
 	}else{
 		BTMTK_DBG("bgf_status = 0x%08x", bgf_status);
@@ -135,6 +143,11 @@ void bt_bgf2ap_irq_handler(void)
 	if (bgf_status == 0xDEADFEED) {
 		bt_dump_bgfsys_all();
 		bt_enable_irq(BGF2AP_SW_IRQ);
+#if SUPPORT_BEIF
+	} else if (bgf_status & BGF_FW2AP_NOTIFY) {
+		beif_receive_data();
+		bt_enable_irq(BGF2AP_SW_IRQ);
+#endif
 	} else if (bgf_status & BGF_SUBSYS_CHIP_RESET) {
 		if (cif_dev->rst_level != RESET_LEVEL_NONE)
 			complete(&cif_dev->rst_comp);
@@ -210,6 +223,7 @@ static irqreturn_t btmtk_irq_handler(int irq, void * arg)
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
 	irq_timer[0] = sched_clock();
 #endif
+#if (SUPPORT_BEIF == 0)
 	if (irq == bgf2ap_btif_wakeup_irq.irq_num) {
 		if (cif_dev->rst_level == RESET_LEVEL_NONE) {
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
@@ -231,6 +245,9 @@ static irqreturn_t btmtk_irq_handler(int irq, void * arg)
 		}
 		return IRQ_HANDLED;
 	} else if (irq == bgf2ap_sw_irq.irq_num) {
+#else
+	if (irq == bgf2ap_sw_irq.irq_num) {
+#endif
 #if IS_ENABLED(CONFIG_MTK_IRQ_MONITOR_DEBUG)
 		irq_timer[8] = sched_clock();
 #endif
@@ -276,6 +293,7 @@ int32_t bt_request_irq(enum bt_irq_type irq_type)
 	struct device_node *node = NULL;
 
 	switch (irq_type) {
+#if (SUPPORT_BEIF == 0)
 	case BGF2AP_BTIF_WAKEUP_IRQ:
 		node = of_find_compatible_node(NULL, NULL, "mediatek,bt");
 		if (node) {
@@ -288,6 +306,7 @@ int32_t bt_request_irq(enum bt_irq_type irq_type)
 		irq_flags = IRQF_TRIGGER_HIGH | IRQF_SHARED;
 		pirq = &bgf2ap_btif_wakeup_irq;
 		break;
+#endif
 	case BGF2AP_SW_IRQ:
 		node = of_find_compatible_node(NULL, NULL, "mediatek,bt");
 		if (node) {

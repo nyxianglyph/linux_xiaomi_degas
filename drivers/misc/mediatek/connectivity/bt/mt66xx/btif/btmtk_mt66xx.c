@@ -614,6 +614,7 @@ static int32_t bt_hw_and_mcu_on(void)
 	g_fwp_info.result = fwp_from;
 #endif
 
+#if (SUPPORT_BIN2IMG == 0)
 	/*
 	 * Firmware patch download (ROM patch, RAM code...)
 	 * start MCU to enter idle loop after patch ready
@@ -621,6 +622,14 @@ static int32_t bt_hw_and_mcu_on(void)
 	ret = btmtk_load_rom_patch(g_sbdev);
 	if (ret)
 		goto power_on_error;
+#else
+	/* The patch download would have woken conn_infra up; it sleeps when
+	 * only Wi-Fi holds it, and then drops the BGFSYS power-on write.
+	 */
+	ret = bgfsys_check_conninfra_ready();
+	if (ret)
+		goto power_on_error;
+#endif
 
 #if (CUSTOMER_FW_UPDATE == 1)
 	fwp_update_info(&g_fwp_info);
@@ -638,11 +647,13 @@ static int32_t bt_hw_and_mcu_on(void)
 	//bgfsys_ack_sw_irq_fwlog();
 
 	/* Register all needed IRQs by MCU */
+#if (SUPPORT_BEIF == 0)
 	ret = bt_request_irq(BGF2AP_BTIF_WAKEUP_IRQ);
 	if (ret)
-		goto request_irq_error;
+		goto power_on_error;
 
 	bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
 
 	ret = bt_request_irq(BGF2AP_SW_IRQ);
 	if (ret)
@@ -670,9 +681,10 @@ bus_operate_error:
 	bt_free_irq(BGF2AP_SW_IRQ);
 
 request_irq_error2:
+#if (SUPPORT_BEIF == 0)
 	bt_free_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
 
-request_irq_error:
 power_on_error:
 	bgfsys_power_off();
 	return ret;
@@ -692,15 +704,16 @@ power_on_error:
 static void bt_hw_and_mcu_off(void)
 {
 	BTMTK_INFO("%s", __func__);
+#if (SUPPORT_BEIF == 0)
 	/* Close hardware bus interface */
 	btmtk_wcn_btif_close();
 
-	bt_disable_irq(BGF2AP_SW_IRQ);
 	bt_disable_irq(BGF2AP_BTIF_WAKEUP_IRQ);
-
-	/* Free all registered IRQs */
-	bt_free_irq(BGF2AP_SW_IRQ);
 	bt_free_irq(BGF2AP_BTIF_WAKEUP_IRQ);
+#endif
+
+	bt_disable_irq(BGF2AP_SW_IRQ);
+	bt_free_irq(BGF2AP_SW_IRQ);
 
 	if (BT_SSPM_TIMER) {
 		bt_disable_irq(BT_CONN2AP_SW_IRQ);
@@ -1565,6 +1578,14 @@ int32_t btmtk_intcmd_send_connfem_cmd(void)
 	return p_inter_cmd->result;
 }
 
+#if SUPPORT_BEIF
+/* Tell the firmware that the host moved its BEIF ring pointers. */
+void btmtk_set_beif_reg(void)
+{
+	bt_write_cr(BGF_MCUCIRQ, BGF_BTIF0_WAKEUP_OUT_B, FALSE);
+}
+#endif
+
 /* The BTIF command-complete filter only signals a registered callback. */
 static int btmtk_radio_complete(u8 *evt, int len)
 {
@@ -1592,8 +1613,6 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 {
 	int ret;
 	bool skip_up_sem = FALSE;
-	int sch_ret = -1;
-	struct sched_param sch_param;
 	struct btmtk_dev *bdev = hci_get_drvdata(hdev);
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
 	bool is_wmt_power_on_error = false;
@@ -1677,7 +1696,8 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	cif_dev->psm.sleep_flag = FALSE;
 	cif_dev->psm.wakeup_flag = FALSE;
 	cif_dev->psm.result = 0;
-	cif_dev->psm.force_on = FALSE;
+	/* With BEIF the firmware may only sleep after normal_sleep_work ran */
+	cif_dev->psm.force_on = SUPPORT_BEIF;
 
 #if (USE_DEVICE_NODE == 1)
 	btmtk_rx_flush();
@@ -1697,15 +1717,8 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 		goto thread_create_error;
 	}
 
-	if(g_bt_dbg_st.rt_thd_enable) {
-		sch_param.sched_priority = MAX_RT_PRIO - 20;
-		sch_ret = sched_setscheduler(cif_dev->tx_thread, SCHED_FIFO, &sch_param);
-		BTMTK_INFO("sch_ret = %d", sch_ret);
-		if (sch_ret != 0)
-			BTMTK_INFO("set RT thread failed");
-		else
-			BTMTK_INFO("set RT thread succeed");
-	}
+	if (g_bt_dbg_st.rt_thd_enable)
+		sched_set_fifo(cif_dev->tx_thread);
 	wake_up_process(cif_dev->tx_thread);
 #endif
 
@@ -1803,7 +1816,11 @@ int32_t btmtk_set_power_on(struct hci_dev *hdev, u_int8_t for_precal)
 	}
 
 	/* Set bt to sleep mode */
+#if SUPPORT_BEIF
+	schedule_delayed_work(&cif_dev->normal_sleep_work, msecs_to_jiffies(1000));
+#else
 	btmtk_set_sleep(hdev, TRUE);
+#endif
 
 	return 0;
 
@@ -1875,6 +1892,9 @@ int32_t btmtk_set_power_off(struct hci_dev *hdev, u_int8_t for_precal)
 	}
 
 	/* 1. Send WMT cmd to set BT off */
+#if SUPPORT_BEIF
+	cancel_delayed_work_sync(&cif_dev->normal_sleep_work);
+#endif
 	btmtk_intcmd_wmt_power_off(hdev);
 
 	if (cif_dev->rst_flag != FALSE) {
