@@ -10,10 +10,13 @@
 #include <linux/bitfield.h>
 #include <linux/bits.h>
 #include <linux/delay.h>
+#include <linux/fixp-arith.h>
 #include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/input.h>
+#include <linux/math64.h>
 #include <linux/module.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/types.h>
@@ -193,6 +196,7 @@ struct aw86927_data {
 	struct i2c_client *client;
 	struct regmap *regmap;
 	struct gpio_desc *reset_gpio;
+	u32 f0_hz;
 	u16 level;
 };
 
@@ -204,36 +208,21 @@ static const struct regmap_config aw86927_regmap_config = {
 };
 
 /*
- * Sine wave representing the magnitude of the drive to be used.
- * Data is encoded in two's complement.
- *   round(84 * sin(x / 16.25))
+ * The waveform is one period of a sine at the resonance of the motor, which
+ * hardly moves at any other frequency. Samples are in two's complement.
  */
-static const u8 aw86927_waveform[] = {
-	0x00, 0x05, 0x0a, 0x0f, 0x14, 0x1a, 0x1f, 0x23, 0x28, 0x2d, 0x31, 0x35,
-	0x39, 0x3d, 0x41, 0x44, 0x47, 0x4a, 0x4c, 0x4f, 0x51, 0x52, 0x53, 0x54,
-	0x55, 0x55, 0x55, 0x55, 0x55, 0x54, 0x52, 0x51, 0x4f, 0x4d, 0x4a, 0x47,
-	0x44, 0x41, 0x3d, 0x3a, 0x36, 0x31, 0x2d, 0x28, 0x24, 0x1f, 0x1a, 0x15,
-	0x10, 0x0a, 0x05, 0x00, 0xfc, 0xf6, 0xf1, 0xec, 0xe7, 0xe2, 0xdd, 0xd8,
-	0xd4, 0xcf, 0xcb, 0xc7, 0xc3, 0xbf, 0xbc, 0xb9, 0xb6, 0xb4, 0xb1, 0xb0,
-	0xae, 0xad, 0xac, 0xab, 0xab, 0xab, 0xab, 0xab, 0xac, 0xae, 0xaf, 0xb1,
-	0xb3, 0xb6, 0xb8, 0xbc, 0xbf, 0xc2, 0xc6, 0xca, 0xce, 0xd3, 0xd7, 0xdc,
-	0xe1, 0xe6, 0xeb, 0xf0, 0xf5, 0xfb
-};
+#define AW86927_SAMPLE_RATE_HZ		24000
+#define AW86927_WAVEFORM_PEAK		85
+#define AW86927_F0_DEFAULT_HZ		235
+#define AW86927_F0_MIN_HZ		100
+#define AW86927_F0_MAX_HZ		1000
+#define AW86927_WAVEFORM_MAX_LEN	(AW86927_SAMPLE_RATE_HZ / AW86927_F0_MIN_HZ)
 
 struct aw86927_sram_waveform_header {
 	u8 version;
 	__be16 start_address;
 	__be16 end_address;
 } __packed;
-
-static const struct aw86927_sram_waveform_header sram_waveform_header = {
-	.version = 0x01,
-	.start_address = cpu_to_be16(AW86927_RAM_BASE_ADDR +
-			sizeof(struct aw86927_sram_waveform_header)),
-	.end_address = cpu_to_be16(AW86927_RAM_BASE_ADDR +
-			sizeof(struct aw86927_sram_waveform_header) +
-			ARRAY_SIZE(aw86927_waveform) - 1),
-};
 
 static int aw86927_wait_enter_standby(struct aw86927_data *haptics)
 {
@@ -612,7 +601,19 @@ static int aw86927_haptic_init(struct aw86927_data *haptics)
 
 static int aw86927_ram_init(struct aw86927_data *haptics)
 {
+	unsigned int len = DIV_ROUND_CLOSEST(AW86927_SAMPLE_RATE_HZ, haptics->f0_hz);
+	struct aw86927_sram_waveform_header header = {
+		.version = 0x01,
+		.start_address = cpu_to_be16(AW86927_RAM_BASE_ADDR + sizeof(header)),
+		.end_address = cpu_to_be16(AW86927_RAM_BASE_ADDR + sizeof(header) + len - 1),
+	};
+	s8 waveform[AW86927_WAVEFORM_MAX_LEN];
+	unsigned int i;
 	int err;
+
+	for (i = 0; i < len; i++)
+		waveform[i] = div_s64((s64)fixp_sin32(i * 360 / len) * AW86927_WAVEFORM_PEAK,
+				      S32_MAX);
 
 	err = aw86927_wait_enter_standby(haptics);
 	if (err)
@@ -652,13 +653,13 @@ static int aw86927_ram_init(struct aw86927_data *haptics)
 
 	/* Write waveform header to SRAM */
 	err = regmap_noinc_write(haptics->regmap, AW86927_RAMDATA_REG,
-				 &sram_waveform_header, sizeof(sram_waveform_header));
+				 &header, sizeof(header));
 	if (err)
 		return err;
 
 	/* Write waveform to SRAM */
 	err = regmap_noinc_write(haptics->regmap, AW86927_RAMDATA_REG,
-				 aw86927_waveform, ARRAY_SIZE(aw86927_waveform));
+				 waveform, len);
 	if (err)
 		return err;
 
@@ -779,6 +780,12 @@ static int aw86927_probe(struct i2c_client *client)
 	if (IS_ERR(haptics->regmap))
 		return dev_err_probe(haptics->dev, PTR_ERR(haptics->regmap),
 					"Failed to allocate register map\n");
+
+	haptics->f0_hz = AW86927_F0_DEFAULT_HZ;
+	device_property_read_u32(haptics->dev, "awinic,resonant-frequency-hz", &haptics->f0_hz);
+	if (haptics->f0_hz < AW86927_F0_MIN_HZ || haptics->f0_hz > AW86927_F0_MAX_HZ)
+		return dev_err_probe(haptics->dev, -EINVAL, "Bad resonant frequency %u Hz\n",
+				     haptics->f0_hz);
 
 	haptics->input_dev = devm_input_allocate_device(haptics->dev);
 	if (!haptics->input_dev)
