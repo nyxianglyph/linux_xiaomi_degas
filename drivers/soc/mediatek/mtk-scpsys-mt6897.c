@@ -65,7 +65,7 @@
 #include "scpsys.h"
 #include "mtk-scpsys.h"
 
-#define MT6897_POWER_DOMAIN_NR	(MT6897_POWER_DOMAIN_MD + 1)
+#define MT6897_POWER_DOMAIN_NR	(MT6897_POWER_DOMAIN_AUDIO + 1)
 
 /*
  * The display domains are switched through the hardware voter (hwv) and
@@ -133,6 +133,21 @@ static const struct scp_domain_data scp_domain_data_mt6897[] = {
 		.sram_pdn_ack_bits = 0,
 		.caps = MT6897_CONN_CAPS,
 		.bp_table = MT6897_CONN_BP_TABLE,
+	},
+	/* The AFE registers fault and reset the phone while this domain is off. */
+	[MT6897_POWER_DOMAIN_AUDIO] = {
+		.name = "audio",
+		.sta_mask = GENMASK(31, 30),
+		.ctl_offs = 0xE2C,
+		.sram_pdn_bits = BIT(8),
+		.sram_pdn_ack_bits = BIT(12),
+		.basic_clk_name = {"audio"},
+		.subsys_clk_prefix = "audio",
+		.caps = MTK_SCPD_BYPASS_INIT_ON | MTK_SCPD_IS_PWR_CON_ON,
+		.bp_table = {
+			BUS_PROT_IGN(IFR_TYPE, 0x00E4, 0x00E8, 0x00E0, 0x00EC,
+				     BIT(6)),
+		},
 	},
 	[MT6897_POWER_DOMAIN_MM_INFRA] =
 		MT6897_HWV_DOMAIN("mm_infra", 0, "mm_infra"),
