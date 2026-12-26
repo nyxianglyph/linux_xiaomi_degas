@@ -1333,10 +1333,25 @@ int32_t btmtk_wcn_btif_close(void)
 
 }
 
+/*
+ * On the MT6897 the BGFSYS does not come back once it was switched off. Leave
+ * the firmware running when the stack closes the device; by then the stack
+ * has ended all links and scans, and it resets the controller when it opens
+ * the device again.
+ */
+static bool btmtk_btif_stays_on(struct btmtk_btif_dev *cif_dev)
+{
+	return SUPPORT_BEIF && cif_dev->bt_state == FUNC_ON &&
+	       cif_dev->rst_level == RESET_LEVEL_NONE;
+}
+
 int btmtk_btif_open(struct hci_dev *hdev)
 {
 	int ret = 0;
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
+
+	if (btmtk_btif_stays_on(cif_dev))
+		return 0;
 
 	bt_hold_wake_lock(&cif_dev->psm.wake_lock);
 	ret = btmtk_set_power_on(hdev, FALSE);
@@ -1348,6 +1363,9 @@ int btmtk_btif_close(struct hci_dev *hdev)
 {
 	int ret = 0;
 	struct btmtk_btif_dev *cif_dev = (struct btmtk_btif_dev *)g_sbdev->cif_dev;
+
+	if (btmtk_btif_stays_on(cif_dev))
+		return 0;
 
 	bt_hold_wake_lock(&cif_dev->psm.wake_lock);
 	ret = btmtk_set_power_off(hdev, FALSE);
