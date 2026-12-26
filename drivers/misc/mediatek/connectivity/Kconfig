@@ -47,6 +47,13 @@ help
   Bluetooth on the CONNSYS core. The MT6895 uses the BTIF serial
   interface, the MT6897 a ring buffer in the CONNSYS memory.
 
+config MTK_COMBO_GPS
+tristate "MediaTek MT6897 GNSS data link"
+depends on MTK_COMBO && MTK_COMBO_CHIP_CONSYS_6897
+help
+  Character devices to the GNSS receiver on the CONNSYS core. A
+  userspace daemon computes the position from them.
+
 config MTK_CONNSYS_DEDICATED_LOG_PATH
 bool "MTK dedicated connsys log path"
 depends on MTK_COMBO
