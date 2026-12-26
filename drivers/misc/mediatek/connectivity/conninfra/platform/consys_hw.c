@@ -231,7 +231,7 @@ int consys_hw_pwr_off(unsigned int curr_status, unsigned int off_radio)
 			consys_hw_ops->consys_plt_subsys_status_update(false, off_radio);
 		_consys_hw_raise_voltage(off_radio, false, true);
 		if (consys_hw_ops->consys_plt_spi_master_cfg)
-			consys_hw_ops->consys_plt_spi_master_cfg(next_status);
+			consys_hw_ops->consys_plt_spi_master_cfg(curr_status, next_status);
 		if (consys_hw_ops->consys_plt_low_power_setting)
 			consys_hw_ops->consys_plt_low_power_setting(curr_status, next_status);
 		if (ret == 0)
@@ -373,7 +373,7 @@ int consys_hw_pwr_on(unsigned int curr_status, unsigned int on_radio)
 		if (consys_hw_ops->consys_plt_d_die_cfg)
 			consys_hw_ops->consys_plt_d_die_cfg();
 		if (consys_hw_ops->consys_plt_spi_master_cfg)
-			consys_hw_ops->consys_plt_spi_master_cfg(next_status);
+			consys_hw_ops->consys_plt_spi_master_cfg(curr_status, next_status);
 		if (consys_hw_ops->consys_plt_a_die_cfg)
 			ret = consys_hw_ops->consys_plt_a_die_cfg();
 		if (ret) {
@@ -405,7 +405,7 @@ int consys_hw_pwr_on(unsigned int curr_status, unsigned int on_radio)
 		if (consys_hw_ops->consys_plt_subsys_status_update)
 			consys_hw_ops->consys_plt_subsys_status_update(true, on_radio);
 		if (consys_hw_ops->consys_plt_spi_master_cfg)
-			consys_hw_ops->consys_plt_spi_master_cfg(next_status);
+			consys_hw_ops->consys_plt_spi_master_cfg(curr_status, next_status);
 		_consys_hw_raise_voltage(on_radio, true, true);
 		if (consys_hw_ops->consys_plt_low_power_setting)
 			consys_hw_ops->consys_plt_low_power_setting(curr_status, next_status);

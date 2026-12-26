@@ -265,12 +265,16 @@ static int connsys_adie_clock_buffer_setting(unsigned int curr_status, unsigned 
 	return 0;
 }
 
-int connsys_spi_master_cfg_mt6897(unsigned int next_status)
+int connsys_spi_master_cfg_mt6897(unsigned int curr_status, unsigned int next_status)
 {
 	if (mt6897_atf) {
 		mt6897_atf_next_status = next_status;
-		return mt6897_atf_call(12, 0, next_status);
+		return mt6897_atf_call(12, curr_status, next_status);
 	}
+
+	/* Only once: a second subsystem must not reset the sleep controller */
+	if (curr_status)
+		return 0;
 
 	connsys_wt_slp_top_ctrl_adie6637_mt6897_gen();
 	return 0;

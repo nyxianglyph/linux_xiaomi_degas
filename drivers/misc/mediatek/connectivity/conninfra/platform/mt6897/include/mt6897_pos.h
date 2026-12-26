@@ -18,7 +18,7 @@ int consys_polling_chipid_mt6897(void);
 
 int connsys_d_die_cfg_mt6897(void);
 int connsys_mawd_mem_hw_ctrl_setting_mt6897_gen(void);
-int connsys_spi_master_cfg_mt6897(unsigned int);
+int connsys_spi_master_cfg_mt6897(unsigned int, unsigned int);
 int connsys_a_die_cfg_mt6897(void);
 void connsys_afe_sw_patch_mt6897(void);
 int connsys_afe_wbg_cal_mt6897(void);

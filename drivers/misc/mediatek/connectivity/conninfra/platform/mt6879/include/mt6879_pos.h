@@ -17,7 +17,7 @@ void consys_set_if_pinmux_mt6879(unsigned int enable);
 int consys_polling_chipid_mt6879(void);
 
 int connsys_d_die_cfg_mt6879(void);
-int connsys_spi_master_cfg_mt6879(unsigned int);
+int connsys_spi_master_cfg_mt6879(unsigned int, unsigned int);
 int connsys_a_die_cfg_mt6879(void);
 int connsys_afe_wbg_cal_mt6879(void);
 int connsys_subsys_pll_initial_mt6879(void);

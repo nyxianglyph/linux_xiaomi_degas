@@ -822,7 +822,7 @@ int connsys_d_die_cfg_mt6885(void)
 	return 0;
 }
 
-int connsys_spi_master_cfg_mt6885(unsigned int next_status)
+int connsys_spi_master_cfg_mt6885(unsigned int curr_status, unsigned int next_status)
 {
 	unsigned int bt_only = 0;
 

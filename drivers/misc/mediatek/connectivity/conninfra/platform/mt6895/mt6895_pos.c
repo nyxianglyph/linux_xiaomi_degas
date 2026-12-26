@@ -214,7 +214,7 @@ static int connsys_adie_clock_buffer_setting(unsigned int curr_status, unsigned 
 	return 0;
 }
 
-int connsys_spi_master_cfg_mt6895(unsigned int next_status)
+int connsys_spi_master_cfg_mt6895(unsigned int curr_status, unsigned int next_status)
 {
 	connsys_wt_slp_top_ctrl_adie6637_mt6895_gen();
 	return 0;

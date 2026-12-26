@@ -63,7 +63,7 @@ typedef void(*CONSYS_PLT_SET_IF_PINMUX) (unsigned int enable);
 
 typedef int(*CONSYS_PLT_POLLING_CONSYS_CHIPID) (void);
 typedef int(*CONSYS_PLT_D_DIE_CFG) (void);
-typedef int(*CONSYS_PLT_SPI_MASTER_CFG) (unsigned int next_status);
+typedef int(*CONSYS_PLT_SPI_MASTER_CFG) (unsigned int curr_status, unsigned int next_status);
 typedef int(*CONSYS_PLT_A_DIE_CFG) (void);
 typedef void(*CONSYS_PLT_AFE_SW_PATCH) (void);
 typedef int(*CONSYS_PLT_AFE_WBG_CAL) (void);
