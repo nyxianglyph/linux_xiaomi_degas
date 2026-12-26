@@ -123,20 +123,31 @@ struct consys_emi_addr_info* emi_mng_get_phy_addr(void)
 	return &connsys_emi_addr_info;
 }
 
-static void emi_mng_get_gps_emi(struct platform_device *pdev)
+static void emi_mng_get_gps_emi(void)
 {
-	struct device_node *node;
-	unsigned int phy_addr = 0;
-	unsigned int phy_size = 0;
+	struct device_node *node __free(device_node) = of_find_node_by_name(NULL, "gps");
+	const __be32 *addr;
+	u64 phy_addr;
+	u32 phy_size;
+	int len;
 
-	node = of_find_node_by_name(NULL, "gps");
+	connsys_emi_addr_info.gps_emi_phy_addr = 0;
+	connsys_emi_addr_info.gps_emi_size = 0;
 	if (!node) {
 		pr_notice("%s failed to find gps node\n", __func__);
 		return;
 	}
 
-	if (of_property_read_u32(node, "emi-addr", &phy_addr)) {
-		pr_info("%s: unable to get emi_addr\n", __func__);
+	/* LK on MT6897 supplies two cells. Older trees use one. */
+	addr = of_get_property(node, "emi-addr", &len);
+	if (!addr || (len != sizeof(*addr) && len != 2 * sizeof(*addr))) {
+		pr_info("%s: invalid emi-addr\n", __func__);
+		return;
+	}
+
+	phy_addr = of_read_number(addr, len / sizeof(*addr));
+	if (phy_addr != (phys_addr_t)phy_addr) {
+		pr_info("%s: emi-addr exceeds the physical address width\n", __func__);
 		return;
 	}
 
@@ -147,7 +158,7 @@ static void emi_mng_get_gps_emi(struct platform_device *pdev)
 
 	connsys_emi_addr_info.gps_emi_phy_addr = phy_addr;
 	connsys_emi_addr_info.gps_emi_size = phy_size;
-	pr_info("%s emi_addr %x, emi_size %x\n", __func__, phy_addr, phy_size);
+	pr_info("%s emi_addr %llx, emi_size %x\n", __func__, phy_addr, phy_size);
 }
 
 #ifdef ALLOCATE_CONNSYS_EMI_FROM_DTS
@@ -236,7 +247,7 @@ int emi_mng_init(struct platform_device *pdev, const struct conninfra_plat_data*
 		consys_platform_emi_ops->consys_ic_emi_mpu_set_region_protection)
 		consys_platform_emi_ops->consys_ic_emi_mpu_set_region_protection();
 
-	emi_mng_get_gps_emi(pdev);
+	emi_mng_get_gps_emi();
 
 	return 0;
 }
