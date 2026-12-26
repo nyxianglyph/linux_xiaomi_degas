@@ -318,9 +318,11 @@
  * Wi-Fi (CONNAC2X2 SOC7_0, MT6637 A-die). LK loads connsys_wifi into the
  * consys EMI and leaves the MPU set; the values below are the ones LK
  * patches into the stock DT.
+ *
+ * No power-domains: conninfra switches the domain in the SPM by itself. genpd
+ * does not see that and cuts the power during the calibration.
  */
 &consys {
-	power-domains = <&scpsys MT6897_POWER_DOMAIN_CONN>;
 	emi-addr = <0x0 0x87e00000>;
 	mt6363_vcn13-supply = <&mt6363_vcn13>;
 	mt6363_vrfio18-supply = <&mt6363_vrfio18>;

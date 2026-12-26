@@ -109,11 +109,26 @@ unsigned int consys_emi_set_remapping_reg_mt6897(
 
 int consys_conninfra_on_power_ctrl_mt6897(unsigned int enable)
 {
+#if !MTK_CONNINFRA_CLOCK_BUFFER_API_AVAILABLE
+	static bool started_cold;
+#endif
 	int ret = 0;
 
 #if MTK_CONNINFRA_CLOCK_BUFFER_API_AVAILABLE
 	ret = consys_platform_spm_conn_ctrl_mt6897(enable);
 #else
+	/*
+	 * LK leaves the domain on. A calibration that starts from there passes,
+	 * but the chip then hears few networks and moves no data. Switch it off
+	 * once before the first use.
+	 */
+	if (enable && !started_cold) {
+		consys_conninfra_on_power_ctrl_mt6897_gen(0);
+		msleep(100);
+		pr_info("%s: cold start, CONN_PWR_CON=0x%08x\n", __func__,
+			CONSYS_REG_READ(CONN_REG_SPM_ADDR + 0xE04));
+		started_cold = true;
+	}
 	ret = consys_conninfra_on_power_ctrl_mt6897_gen(enable);
 #endif /* MTK_CONNINFRA_CLOCK_BUFFER_API_AVAILABLE */
 	if (enable)
