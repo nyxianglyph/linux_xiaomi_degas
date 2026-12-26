@@ -1630,11 +1630,15 @@ int btmtk_cif_send_calibration(struct btmtk_dev *bdev)
 }
 
 #if SUPPORT_BEIF
+static bool fw_sleep;
+module_param(fw_sleep, bool, 0644);
+MODULE_PARM_DESC(fw_sleep, "Let the firmware sleep when idle. It does not wake up again on the MT6897");
+
 static void btmtk_set_normal_sleep(struct work_struct *work)
 {
 	struct btmtk_btif_dev *cif_dev = g_sbdev->cif_dev;
 
-	if (cif_dev->bt_state != FUNC_OFF) {
+	if (fw_sleep && cif_dev->bt_state != FUNC_OFF) {
 		cif_dev->psm.force_on = FALSE;
 		btmtk_set_sleep(g_sbdev->hdev, FALSE);
 	}
