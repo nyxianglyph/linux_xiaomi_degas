@@ -5,6 +5,15 @@
 menu "MediaTek SoC drivers"
 	depends on ARCH_MEDIATEK || COMPILE_TEST
 
+config MTK_BOOT_PHASE
+	bool "MediaTek boot phase report for the preloader"
+	depends on OF
+	select REGMAP
+	help
+	  Say yes here to report a completed boot in the PMIC register that
+	  the preloader checks. Without the report it treats the last boot
+	  as failed.
+
 config MTK_CMDQ
 	tristate "MediaTek CMDQ Support"
 	depends on ARCH_MEDIATEK || COMPILE_TEST

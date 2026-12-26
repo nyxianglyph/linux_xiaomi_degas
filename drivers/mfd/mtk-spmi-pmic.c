@@ -182,6 +182,9 @@ static const struct mfd_cell mt6363_devs[] = {
 	}, {
 		.name = "mt6363-consys",
 		.of_compatible = "mediatek,mt6363-consys",
+	}, {
+		.name = "mtk-boot-phase",
+		.of_compatible = "mediatek,mt6363-boot-phase",
 	},
 };
 
