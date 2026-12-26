@@ -17,10 +17,14 @@
  * be changed at any time while the torch is on - only the current register
  * is rewritten and the chip stays enabled - so brightness ramps are
  * seamless and never blink the LED off.
+ *
+ * The TI LM3644 and its second source OCP81373 share the register layout but
+ * not the torch and timeout scales, see struct ktd2687_chip.
  */
 
 #include <linux/bitops.h>
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
 #include <linux/i2c.h>
 #include <linux/led-class-flash.h>
 #include <linux/module.h>
@@ -36,13 +40,15 @@
 #define KTD2687_REG_FLASH_TOUT		0x08
 #define KTD2687_REG_FLAG1		0x0a
 #define KTD2687_REG_FLAG2		0x0b
+#define LM3644_REG_DEVICE_ID		0x0c
+
+#define LM3644_DEVICE_ID		0x02
 
 /* REG_ENABLE */
 #define KTD2687_EN_LED_MASK		GENMASK(1, 0)
 #define KTD2687_EN_LED_ON		GENMASK(1, 0)
 #define KTD2687_EN_MODE_MASK		GENMASK(3, 2)
 #define KTD2687_MODE_SHDN		0x0
-#define KTD2687_MODE_FLASH		0x1
 #define KTD2687_MODE_TORCH		0x2
 
 /* Per-string current registers: 7-bit code, bit 7 is left cleared. */
@@ -63,8 +69,8 @@
  * 1..377 range comes from, and this macro reproduces the same boundary.
  */
 #define KTD2687_TORCH_LEVEL_UA		1000
-#define KTD2687_TORCH_LEVEL_MAX		\
-	((KTD2687_TORCH_CODE_MAX + 2) * KTD2687_TORCH_STEP_UA * 2 / \
+#define KTD2687_TORCH_LEVEL_MAX(step_ua)	\
+	((KTD2687_TORCH_CODE_MAX + 2) * (step_ua) * 2 / \
 	 KTD2687_TORCH_LEVEL_UA)
 
 /* Flash current: (code + 1) x 11718.75 uA, code 0..0x7f. */
@@ -75,7 +81,6 @@
  * Flash safety timer: 10 ms..100 ms in 10 ms steps (codes 0x00..0x08),
  * then 150 ms..400 ms in 50 ms steps (codes 0x09..0x0d).
  */
-#define KTD2687_TOUT_MIN_US		10000
 #define KTD2687_TOUT_MAX_US		400000
 #define KTD2687_TOUT_FINE_STEP_US	10000
 #define KTD2687_TOUT_FINE_MAX_US	100000
@@ -87,8 +92,46 @@
 #define KTD2687_FLAG1_LED1_SHORT	BIT(4)
 #define KTD2687_FLAG1_LED0_SHORT	BIT(5)
 
+struct ktd2687_chip {
+	const char *name;
+	u32 torch_step_ua;
+	u32 tout_step_us;	/* up to tout_fine_max_us, 50 ms above */
+	u32 tout_fine_max_us;
+	u8 tout_init;		/* code programmed at probe */
+	u8 flash_mode;		/* REG_ENABLE mode field */
+};
+
+static const struct ktd2687_chip ktd2687_chip = {
+	.name = "ktd2687",
+	.torch_step_ua = KTD2687_TORCH_STEP_UA,
+	.tout_step_us = KTD2687_TOUT_FINE_STEP_US,
+	.tout_fine_max_us = KTD2687_TOUT_FINE_MAX_US,
+	.tout_init = 0x0d,
+	.flash_mode = 0x1,
+};
+
+static const struct ktd2687_chip lm3644_chip = {
+	.name = "lm3644",
+	.torch_step_ua = 1400,
+	.tout_step_us = KTD2687_TOUT_FINE_STEP_US,
+	.tout_fine_max_us = KTD2687_TOUT_FINE_MAX_US,
+	.tout_init = 0x0f,
+	.flash_mode = 0x3,
+};
+
+/* One timeout code is 40 ms here: 0x0f would keep the flash on for over 1 s. */
+static const struct ktd2687_chip ocp81373_chip = {
+	.name = "ocp81373",
+	.torch_step_ua = 2920,
+	.tout_step_us = 40000,
+	.tout_fine_max_us = KTD2687_TOUT_MAX_US,
+	.tout_init = 0x09,
+	.flash_mode = 0x3,
+};
+
 struct ktd2687_priv {
 	struct device *dev;
+	const struct ktd2687_chip *chip;
 	struct regmap *regmap;
 	struct mutex lock;		/* serialises register access */
 	struct led_classdev_flash flash;
@@ -102,19 +145,19 @@ static struct ktd2687_priv *to_ktd2687(struct led_classdev *lcdev)
 static const struct regmap_config ktd2687_regmap_config = {
 	.reg_bits = 8,
 	.val_bits = 8,
-	.max_register = KTD2687_REG_FLAG2,
+	.max_register = LM3644_REG_DEVICE_ID,
 };
 
 /* Convert a combined (both strings) torch current to a per-string code. */
-static u8 ktd2687_torch_code_from_ua(u32 combined_ua)
+static u8 ktd2687_torch_code_from_ua(struct ktd2687_priv *priv, u32 combined_ua)
 {
 	u32 per_string_ua = combined_ua / 2;
 	u32 code;
 
-	if (per_string_ua < KTD2687_TORCH_STEP_UA)
+	if (per_string_ua < priv->chip->torch_step_ua)
 		return 0;
 
-	code = per_string_ua / KTD2687_TORCH_STEP_UA - 1;
+	code = per_string_ua / priv->chip->torch_step_ua - 1;
 	return min_t(u32, code, KTD2687_TORCH_CODE_MAX);
 }
 
@@ -204,7 +247,8 @@ static int ktd2687_torch_brightness_set(struct led_classdev *lcdev,
 	if (ret)
 		goto unlock;
 
-	code = ktd2687_torch_code_from_ua((u32)level * KTD2687_TORCH_LEVEL_UA);
+	code = ktd2687_torch_code_from_ua(priv,
+					  (u32)level * KTD2687_TORCH_LEVEL_UA);
 
 	/* Current first: the LED must not light up at the previous level. */
 	ret = ktd2687_write_current(priv, KTD2687_REG_LED0_TORCH_BR,
@@ -242,7 +286,7 @@ static enum led_brightness ktd2687_torch_brightness_get(
 		goto unlock;
 
 	/* Report the same combined-current scale the setter accepts. */
-	ret = ((val & KTD2687_BR_MASK) + 1) * KTD2687_TORCH_STEP_UA * 2 /
+	ret = ((val & KTD2687_BR_MASK) + 1) * priv->chip->torch_step_ua * 2 /
 	      KTD2687_TORCH_LEVEL_UA;
 
 unlock:
@@ -297,7 +341,7 @@ static int ktd2687_flash_strobe_set(struct led_classdev_flash *fled_cdev,
 
 	if (state) {
 		/* Flash mode drives both strings together. */
-		ret = ktd2687_set_mode(priv, KTD2687_MODE_FLASH);
+		ret = ktd2687_set_mode(priv, priv->chip->flash_mode);
 		if (!ret)
 			ret = ktd2687_set_enabled(priv, true);
 	} else {
@@ -325,7 +369,7 @@ static int ktd2687_flash_strobe_get(struct led_classdev_flash *fled_cdev,
 	if (ret)
 		return ret;
 
-	*state = ((val & KTD2687_EN_MODE_MASK) >> 2) == KTD2687_MODE_FLASH &&
+	*state = ((val & KTD2687_EN_MODE_MASK) >> 2) == priv->chip->flash_mode &&
 		 (val & KTD2687_EN_LED_MASK);
 	return 0;
 }
@@ -338,8 +382,8 @@ static int ktd2687_flash_timeout_set(struct led_classdev_flash *fled_cdev,
 	u8 code;
 	int ret;
 
-	if (timeout <= KTD2687_TOUT_FINE_MAX_US)
-		code = timeout / KTD2687_TOUT_FINE_STEP_US - 1;
+	if (timeout <= priv->chip->tout_fine_max_us)
+		code = timeout / priv->chip->tout_step_us - 1;
 	else
 		code = 0x09 + (timeout - KTD2687_TOUT_FINE_MAX_US) /
 			      KTD2687_TOUT_COARSE_STEP_US;
@@ -393,6 +437,7 @@ static void ktd2687_init_properties(struct ktd2687_priv *priv,
 {
 	struct led_classdev_flash *flash = &priv->flash;
 	struct led_classdev *lcdev = &flash->led_cdev;
+	u32 level_max = KTD2687_TORCH_LEVEL_MAX(priv->chip->torch_step_ua);
 	struct led_flash_setting *s;
 	u32 ua;
 
@@ -406,10 +451,10 @@ static void ktd2687_init_properties(struct ktd2687_priv *priv,
 	    ua >= KTD2687_TORCH_LEVEL_UA)
 		lcdev->max_brightness = ua / KTD2687_TORCH_LEVEL_UA;
 	else
-		lcdev->max_brightness = KTD2687_TORCH_LEVEL_MAX;
+		lcdev->max_brightness = level_max;
 
-	if (lcdev->max_brightness > KTD2687_TORCH_LEVEL_MAX)
-		lcdev->max_brightness = KTD2687_TORCH_LEVEL_MAX;
+	if (lcdev->max_brightness > level_max)
+		lcdev->max_brightness = level_max;
 
 	lcdev->brightness_set_blocking = ktd2687_torch_brightness_set;
 	lcdev->brightness_get = ktd2687_torch_brightness_get;
@@ -433,8 +478,8 @@ static void ktd2687_init_properties(struct ktd2687_priv *priv,
 				  KTD2687_FLASH_STEP_UA * 2;
 
 	s = &flash->timeout;
-	s->min = KTD2687_TOUT_MIN_US;
-	s->step = KTD2687_TOUT_FINE_STEP_US;
+	s->min = priv->chip->tout_step_us;
+	s->step = priv->chip->tout_step_us;
 	s->max = s->val = KTD2687_TOUT_MAX_US;
 	if (!fwnode_property_read_u32(fwnode, "flash-max-timeout-us", &ua))
 		s->max = s->val = clamp_val(ua, s->min, KTD2687_TOUT_MAX_US);
@@ -448,6 +493,7 @@ static int ktd2687_probe(struct i2c_client *client)
 	struct led_init_data init_data = {};
 	struct fwnode_handle *fwnode;
 	struct ktd2687_priv *priv;
+	struct gpio_desc *enable;
 	unsigned int val;
 	int ret;
 
@@ -456,7 +502,15 @@ static int ktd2687_probe(struct i2c_client *client)
 		return -ENOMEM;
 
 	priv->dev = dev;
+	priv->chip = i2c_get_match_data(client);
 	mutex_init(&priv->lock);
+
+	enable = devm_gpiod_get_optional(dev, "enable", GPIOD_OUT_HIGH);
+	if (IS_ERR(enable))
+		return dev_err_probe(dev, PTR_ERR(enable),
+				     "failed to get enable GPIO\n");
+	if (enable)
+		usleep_range(1000, 1500);
 
 	priv->regmap = devm_regmap_init_i2c(client, &ktd2687_regmap_config);
 	if (IS_ERR(priv->regmap))
@@ -468,13 +522,22 @@ static int ktd2687_probe(struct i2c_client *client)
 	if (ret)
 		return dev_err_probe(dev, ret, "chip not responding\n");
 
+	/* Boards described with an LM3644 may carry the OCP81373 instead. */
+	if (priv->chip == &lm3644_chip) {
+		ret = regmap_read(priv->regmap, LM3644_REG_DEVICE_ID, &val);
+		if (ret)
+			return dev_err_probe(dev, ret, "failed to read chip ID\n");
+		if (val != LM3644_DEVICE_ID)
+			priv->chip = &ocp81373_chip;
+	}
+
 	/* Both strings off, flash safety timer at its maximum. */
 	ret = ktd2687_set_enabled(priv, false);
 	if (!ret)
 		ret = ktd2687_set_mode(priv, KTD2687_MODE_SHDN);
 	if (!ret)
 		ret = regmap_update_bits(priv->regmap, KTD2687_REG_FLASH_TOUT,
-					 GENMASK(4, 0), 0x0d);
+					 GENMASK(4, 0), priv->chip->tout_init);
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to initialise chip\n");
 
@@ -486,7 +549,7 @@ static int ktd2687_probe(struct i2c_client *client)
 	if (!fwnode)
 		fwnode = dev_fwnode(dev);
 	init_data.fwnode = fwnode;
-	init_data.devicename = "ktd2687";
+	init_data.devicename = priv->chip->name;
 	init_data.default_label = ":flash";
 
 	ktd2687_init_properties(priv, fwnode);
@@ -498,8 +561,9 @@ static int ktd2687_probe(struct i2c_client *client)
 
 	i2c_set_clientdata(client, priv);
 
-	dev_info(dev, "registered, torch max %d (x1000 uA), flash max %u uA\n",
-		 priv->flash.led_cdev.max_brightness, priv->flash.brightness.max);
+	dev_info(dev, "%s registered, torch max %d (x1000 uA), flash max %u uA\n",
+		 priv->chip->name, priv->flash.led_cdev.max_brightness,
+		 priv->flash.brightness.max);
 	return 0;
 }
 
@@ -519,13 +583,15 @@ static void ktd2687_shutdown(struct i2c_client *client)
 }
 
 static const struct of_device_id ktd2687_of_match[] = {
-	{ .compatible = "kinetic,ktd2687" },
+	{ .compatible = "kinetic,ktd2687", .data = &ktd2687_chip },
+	{ .compatible = "ti,lm3644", .data = &lm3644_chip },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, ktd2687_of_match);
 
 static const struct i2c_device_id ktd2687_id_table[] = {
-	{ "ktd2687" },
+	{ "ktd2687", (kernel_ulong_t)&ktd2687_chip },
+	{ "lm3644", (kernel_ulong_t)&lm3644_chip },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, ktd2687_id_table);
