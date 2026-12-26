@@ -1831,10 +1831,11 @@ void wlanDebugInit(void)
 	 *   while DBG_LOG_LEVEL_DEFAULT == DBG_CLASS_ERROR => at runtime this file's
 	 *   `aucDebugModule[]` initial values are **all overwritten with ERROR**, STATE/INFO/TRACE are all lost,
 	 *   so the bring-up narrative (halSetDriverOwn / halDownloadFw / halSetFWOwn) is not visible.
-	 *   Here only the three modules of interest get all levels enabled, the rest stay 0 (avoids SW4 etc. flooding).
+	 *   Here only the three modules of interest get more levels enabled, the rest stay 0 (avoids SW4 etc. flooding).
+	 *   TRACE is left out: it dumps every command and wakeup, also while the link is idle.
 	 */
 #define XAGA_DBG_LEVELS (DBG_CLASS_ERROR | DBG_CLASS_WARN | \
-			 DBG_CLASS_STATE | DBG_CLASS_INFO | DBG_CLASS_TRACE)
+			 DBG_CLASS_STATE | DBG_CLASS_INFO)
 
 	wlanSetDriverDbgLevel(DBG_INIT_IDX, XAGA_DBG_LEVELS);
 	wlanSetDriverDbgLevel(DBG_HAL_IDX, XAGA_DBG_LEVELS);

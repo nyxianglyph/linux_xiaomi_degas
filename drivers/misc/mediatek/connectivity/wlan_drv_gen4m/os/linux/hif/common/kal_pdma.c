@@ -1097,13 +1097,13 @@ int wf_ioremap_read(phys_addr_t addr, unsigned int *val)
 			xaga_repeat++;
 		} else {
 			if (xaga_repeat) {
-				pr_notice("XAGA-WFTR:   ^ (repeat x%u)\n", xaga_repeat);
+				pr_debug("XAGA-WFTR:   ^ (repeat x%u)\n", xaga_repeat);
 				xaga_wf_trace_left--;
 			}
 			xaga_last_addr = (u32)addr;
 			xaga_last_val = *val;
 			xaga_repeat = 0;
-			pr_notice("XAGA-WFTR: rd 0x%08x = 0x%08x%s\n", (u32)addr, *val,
+			pr_debug("XAGA-WFTR: rd 0x%08x = 0x%08x%s\n", (u32)addr, *val,
 				*val == HIF_DEADFEED_VALUE ? " <-DEADFEED(domain off)" : "");
 			xaga_wf_trace_left--;
 		}
@@ -1133,7 +1133,7 @@ int wf_ioremap_write(phys_addr_t addr, unsigned int val)
 		if (xaga_last_waddr != (u32)addr || xaga_last_wval != val) {
 			xaga_last_waddr = (u32)addr;
 			xaga_last_wval = val;
-			pr_notice("XAGA-WFTR: wr 0x%08x = 0x%08x\n", (u32)addr, val);
+			pr_debug("XAGA-WFTR: wr 0x%08x = 0x%08x\n", (u32)addr, val);
 			xaga_wf_trace_left--;
 		}
 	}

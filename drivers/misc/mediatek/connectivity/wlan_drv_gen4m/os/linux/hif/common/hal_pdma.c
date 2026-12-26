@@ -512,7 +512,7 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 		return fgStatus;
 
 	DBGLOG(INIT, TRACE, "DRIVER OWN Start\n");
-	pr_notice("XAGA-OWN: halSetDriverOwn enter fgIsFwOwn=%d\n",
+	pr_debug("XAGA-OWN: halSetDriverOwn enter fgIsFwOwn=%d\n",
 		  (int)prAdapter->fgIsFwOwn);
 	KAL_REC_TIME_START();
 
@@ -532,7 +532,7 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 	if (prBusInfo->fw_own_clear_addr) {
 		HAL_MCR_WR(prAdapter, prBusInfo->fw_own_clear_addr,
 			   prBusInfo->fw_own_clear_bit);
-		pr_notice("XAGA-OWN: pre-write fw_own_clear addr=0x%x bit=0x%x\n",
+		pr_debug("XAGA-OWN: pre-write fw_own_clear addr=0x%x bit=0x%x\n",
 			  prBusInfo->fw_own_clear_addr,
 			  prBusInfo->fw_own_clear_bit);
 	}
@@ -540,11 +540,11 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 		uint32_t xaga_v = 0;
 
 		HAL_MCR_RD(prAdapter, 0x18060B10, &xaga_v);
-		pr_notice("XAGA-OWN: before 0xB04=0x1d, 0xB10=0x%08x\n", xaga_v);
+		pr_debug("XAGA-OWN: before 0xB04=0x1d, 0xB10=0x%08x\n", xaga_v);
 		HAL_MCR_WR(prAdapter, 0x18060B04, 0x1d);
 		xaga_v = 0;
 		HAL_MCR_RD(prAdapter, 0x18060B10, &xaga_v);
-		pr_notice("XAGA-OWN: after  0xB04=0x1d, 0xB10=0x%08x\n", xaga_v);
+		pr_debug("XAGA-OWN: after  0xB04=0x1d, 0xB10=0x%08x\n", xaga_v);
 	}
 
 		/* XAGA-LPCTLW2 (v41): distinguish "register not writable" vs "write takes effect but hardware resets the bit".
@@ -600,7 +600,7 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 				/* the vendor asicConnac2xLowPowerOwnRead reads exactly this address */
 				HAL_MCR_RD(prAdapter, 0x7C060010, &xaga_v);
 				xaga_last_ms = xaga_now;
-				pr_notice("XAGA-OWN: t=%ums i=%u fgResult=%d LPCTL(0x7C060010)=0x%08x bit2=%d\n",
+				pr_debug("XAGA-OWN: t=%ums i=%u fgResult=%d LPCTL(0x7C060010)=0x%08x bit2=%d\n",
 					  (unsigned)(xaga_now - u4CurrTick),
 					  (unsigned)i, (int)fgResult, xaga_v,
 					  !!(xaga_v & 0x4));
@@ -687,7 +687,7 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 /*----------------------------------------------------------------------------*/
 void halSetFWOwn(IN struct ADAPTER *prAdapter, IN u_int8_t fgEnableGlobalInt)
 {
-	pr_notice("XAGA-OWN: halSetFWOwn enter fgEnableGlobalInt=%d fgIsFwOwn=%d\n",
+	pr_debug("XAGA-OWN: halSetFWOwn enter fgEnableGlobalInt=%d fgIsFwOwn=%d\n",
 		  (int)fgEnableGlobalInt, (int)prAdapter->fgIsFwOwn);
 	struct BUS_INFO *prBusInfo;
 	struct GL_HIF_INFO *prHifInfo;
