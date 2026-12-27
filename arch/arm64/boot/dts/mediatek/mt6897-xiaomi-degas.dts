@@ -509,8 +509,10 @@
 				      <&mt6375_adc 7>, <&mt6375_adc 9>;
 			chg_name = "primary_chg";
 			mediatek,tcpm-managed;
+			/* charging stops when this gauge reports no safe temperature */
+			mediatek,battery-gauge = <&{/soc@0/i2c@11b72000/fuel-gauge@55}>;
 			aicr = <500>;
-			mivr = <4400>;
+			mivr = <4600>;
 			/* conservative until the cell's charge voltage spec is known */
 			cv = <4400>;
 			te_en;
