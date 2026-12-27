@@ -47,6 +47,8 @@ struct gpufreq_ipi_data_mt6897 {
 static_assert(sizeof(struct gpufreq_ipi_data_mt6897) == 32);
 
 #define MT6897_CMD_COMMIT		8
+/* The caller polls with interrupts off, so do not wait IPI_TIMEOUT_MS (10 s) */
+#define MT6897_COMMIT_TIMEOUT_MS	500
 #define MT6897_GPR_MAGIC		13
 #define MT6897_STATUS_SZ		0x4000
 #define MT6897_ST_POWER_COUNT		(0x1c / 4)
@@ -64,6 +66,7 @@ static union {
 #define gpueb_power_recv_msg gpueb_power_recv.v1
 static bool gpueb_mt6897;
 static u32 gpueb_ipi_magic;
+static void __iomem *gpueb_mt6897_oppidx;
 static int gpueb_power_channel = -1;
 static bool gpueb_power_registered;
 
@@ -118,36 +121,45 @@ static u32 *gpueb_mt6897_status(void)
 	return (u32 *)(uintptr_t)va;
 }
 
-static int gpueb_mt6897_send(struct gpufreq_ipi_data_mt6897 *msg)
+static int gpueb_mt6897_send(struct gpufreq_ipi_data_mt6897 *msg,
+			     unsigned int timeout_ms)
 {
 	int ret;
 
 	msg->magic = gpueb_ipi_magic;
 	ret = mtk_ipi_send_compl(&gpueb_ipidev, gpueb_power_channel,
 				 IPI_SEND_POLLING, msg,
-				 sizeof(*msg) / sizeof(u32), IPI_TIMEOUT_MS);
+				 sizeof(*msg) / sizeof(u32), timeout_ms);
 	if (ret != IPI_ACTION_DONE)
 		return -EIO;
 	return gpueb_power_recv.v2.u.return_value < 0 ?
 	       gpueb_power_recv.v2.u.return_value : 0;
 }
 
+static void __iomem *gpueb_mt6897_iomap(const char *name)
+{
+	struct device_node *np;
+	void __iomem *base;
+	int idx;
+
+	np = of_find_compatible_node(NULL, NULL, "mediatek,gpueb");
+	if (!np)
+		return NULL;
+	idx = of_property_match_string(np, "reg-names", name);
+	base = idx < 0 ? NULL : of_iomap(np, idx);
+	of_node_put(np);
+	return base;
+}
+
 /* The EB leaves a magic in GPR 13; stock reads it once and clears it. */
 static int gpueb_mt6897_read_magic(void)
 {
-	struct device_node *np;
 	void __iomem *gpr;
-	int idx;
 
 	if (gpueb_ipi_magic)
 		return 0;
 
-	np = of_find_compatible_node(NULL, NULL, "mediatek,gpueb");
-	if (!np)
-		return -ENODEV;
-	idx = of_property_match_string(np, "reg-names", "gpueb_gpr_base");
-	gpr = idx < 0 ? NULL : of_iomap(np, idx);
-	of_node_put(np);
+	gpr = gpueb_mt6897_iomap("gpueb_gpr_base");
 	if (!gpr)
 		return -ENODEV;
 
@@ -181,7 +193,7 @@ static int gpueb_mt6897_init_shared(void)
 	msg.cmd_id = CMD_INIT_SHARED_MEM;
 	msg.u.addr.base = pa;
 	msg.u.addr.size = MT6897_STATUS_SZ;
-	ret = gpueb_mt6897_send(&msg);
+	ret = gpueb_mt6897_send(&msg, IPI_TIMEOUT_MS);
 	pr_info("GPUEB: INIT_SHARED_MEM ret=%d power_ctrl=%u shader=0x%x\n", ret,
 		st[MT6897_ST_POWER_CTRL_EN], st[MT6897_ST_SHADER_PRESENT]);
 	return ret;
@@ -204,7 +216,7 @@ static int gpueb_mt6897_power(bool on)
 	if (st[MT6897_ST_POWER_CTRL_EN]) {
 		msg.cmd_id = CMD_POWER_CONTROL;
 		msg.u.power_state = on ? POWER_ON : POWER_OFF;
-		ret = gpueb_mt6897_send(&msg);
+		ret = gpueb_mt6897_send(&msg, IPI_TIMEOUT_MS);
 	}
 
 	pr_info("GPUEB: power(%d) ret=%d ctrl=%u count=%u buck=%u mtcmos=%u cg=%u active=%u\n",
@@ -214,6 +226,36 @@ static int gpueb_mt6897_power(bool on)
 
 	if (!ret && on && (!st[MT6897_ST_MTCMOS] || !st[MT6897_ST_CG]))
 		ret = -EIO;
+	return ret;
+}
+
+/*
+ * The EB drops a COMMIT that arrives while the GPU is idle, but answers 0.
+ * Each time the GPU wakes up it commits the index it finds in this SRAM word,
+ * so the word has to be right first (stock ged.ko does the same).
+ */
+static int gpueb_mt6897_commit(int target, int oppidx)
+{
+	struct gpufreq_ipi_data_mt6897 msg = {
+		.cmd_id = MT6897_CMD_COMMIT,
+		.target = target,
+		.u.oppidx = oppidx,
+	};
+	u32 old;
+	int ret;
+
+	if (!gpueb_mt6897_oppidx)
+		gpueb_mt6897_oppidx = gpueb_mt6897_iomap("sysram_oppidx");
+	if (!gpueb_mt6897_oppidx)
+		return -ENODEV;
+
+	old = readl(gpueb_mt6897_oppidx);
+	writel(oppidx, gpueb_mt6897_oppidx);
+	readl(gpueb_mt6897_oppidx);	/* in the SRAM before the IPI goes out */
+
+	ret = gpueb_mt6897_send(&msg, MT6897_COMMIT_TIMEOUT_MS);
+	if (ret)
+		writel(old, gpueb_mt6897_oppidx);
 	return ret;
 }
 
@@ -284,13 +326,7 @@ static int gpueb_power_commit_locked(int target, int oppidx)
 	int ret;
 
 	if (gpueb_mt6897) {
-		struct gpufreq_ipi_data_mt6897 m = {
-			.cmd_id = MT6897_CMD_COMMIT,
-			.target = target,
-			.u.oppidx = oppidx,
-		};
-
-		ret = gpueb_mt6897_send(&m);
+		ret = gpueb_mt6897_commit(target, oppidx);
 		if (commit_count++ < 16)
 			pr_info("GPUEB: COMMIT target=%d idx=%d ret=%d\n",
 				target, oppidx, ret);
