@@ -635,6 +635,14 @@
 			#performance-domain-cells = <1>;
 		};
 
+		/* Mailboxes of the MCUPM, which powers idle CPUs down */
+		mcupm@c0bf600 {
+			compatible = "mediatek,mt6897-mcupm";
+			reg = <0x0 0x0c0bf600 0x0 0xa00>,
+			      <0x0 0x0c072000 0x0 0x4>;
+			reg-names = "mbox", "send";
+		};
+
 		/* Idle until started through the VCOREFS SiP call */
 		dvfsrc: dvfsrc@1c00f000 {
 			compatible = "mediatek,mt6897-dvfsrc";

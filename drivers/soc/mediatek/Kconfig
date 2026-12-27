@@ -14,6 +14,14 @@ config MTK_BOOT_PHASE
 	  the preloader checks. Without the report it treats the last boot
 	  as failed.
 
+config MTK_MCUPM_TIMESYNC
+	tristate "MediaTek MT6897 MCUPM time synchronisation"
+	depends on OF && ARM_ARCH_TIMER
+	help
+	  Say yes here to give the time to the microcontroller that powers
+	  idle CPUs down. Without it the firmware refuses every idle state
+	  deeper than WFI.
+
 config MTK_CMDQ
 	tristate "MediaTek CMDQ Support"
 	depends on ARCH_MEDIATEK || COMPILE_TEST
