@@ -998,7 +998,7 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
 			(hif_ctrl->txq[1].que_started << 1) |
 			(hif_ctrl->txq[2].que_started << 2) |
 			(hif_ctrl->txq[3].que_started << 3);
-		CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
+		CCCI_REPEAT_LOG(hif_ctrl->md_id, TAG,
 			"net txq0-3(status=0x%x)[%d]:%d-%d-%d(0x%x), %d-%d-%d(0x%x), %d-%d-%d(0x%x), %d-%d-%d(0x%x)\n",
 			q_state, hif_ctrl->txq[0].drb_size_cnt,
 			atomic_read(&hif_ctrl->txq[0].tx_budget),
@@ -1017,7 +1017,7 @@ static void dpmaif_traffic_monitor_func(struct timer_list *t)
 			hif_ctrl->tx_pre_traffic_monitor[3],
 			hif_ctrl->tx_traffic_monitor[3],
 			DPMA_READ_AO_UL(DPMAIF_ULQ_STA0_n(3)));
-		CCCI_NORMAL_LOG(hif_ctrl->md_id, TAG,
+		CCCI_REPEAT_LOG(hif_ctrl->md_id, TAG,
 			"Current txq pos: w/r/rel=(%d,%d,%d)(%d,%d,%d)(%d,%d,%d)(%d,%d,%d), tx_busy=%d,%d,%d,%d\n",
 			atomic_read(&hif_ctrl->txq[0].drb_wr_idx),
 			atomic_read(&hif_ctrl->txq[0].drb_rd_idx),
