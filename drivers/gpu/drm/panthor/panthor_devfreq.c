@@ -166,6 +166,18 @@ struct panthor_devfreq {
 	/** @current_frequency: Last frequency committed by the local or EB path. */
 	unsigned long current_frequency;
 
+	/** @mt6897: The GPUEB takes the level of the OPP as its table index. */
+	bool mt6897;
+
+	/**
+	 * @eb_synced: The MT6897 GPUEB took a COMMIT. Before that its index can
+	 * be one that the previous boot left in the SRAM.
+	 */
+	bool eb_synced;
+
+	/** @eb_failed: The MT6897 GPUEB did not take a COMMIT, send no more. */
+	bool eb_failed;
+
 	/** @vstack: VSTACK rail (MT6368 BUCK2) for the stacks domain, or NULL. */
 	struct regulator *vstack;
 
@@ -226,6 +238,33 @@ static int xaga_eb_commit(struct panthor_device *ptdev, unsigned long freq)
 	return 0;
 }
 
+/*
+ * The core clock in the device tree is only a reference here, so there is no
+ * CCF fallback. After a failure report the old rate as a success: devfreq
+ * repeats a failed request on every poll.
+ */
+static void mt6897_eb_commit(struct panthor_device *ptdev, unsigned long *freq,
+			     unsigned int level)
+{
+	struct panthor_devfreq *pdevfreq = ptdev->devfreq;
+	int ret;
+
+	if ((*freq != pdevfreq->current_frequency || !pdevfreq->eb_synced) &&
+	    !pdevfreq->eb_failed) {
+		ret = mt6895_gpueb_commit(XAGA_EB_TARGET_GPU, level);
+		if (!ret) {
+			pdevfreq->current_frequency = *freq;
+			pdevfreq->eb_synced = true;
+		} else {
+			pdevfreq->eb_failed = true;
+			dev_err(ptdev->base.dev,
+				"GPUEB commit of OPP %u failed: %d, staying at %lu Hz\n",
+				level, ret, pdevfreq->current_frequency);
+		}
+	}
+
+	*freq = pdevfreq->current_frequency;
+}
 
 static void panthor_devfreq_update_utilization(struct panthor_devfreq *pdevfreq)
 {
@@ -247,12 +286,19 @@ static int panthor_devfreq_target(struct device *dev, unsigned long *freq,
 {
 	struct panthor_device *ptdev = dev_get_drvdata(dev);
 	struct dev_pm_opp *opp;
+	unsigned int level;
 	int err;
 
 	opp = devfreq_recommended_opp(dev, freq, flags);
 	if (IS_ERR(opp))
 		return PTR_ERR(opp);
+	level = dev_pm_opp_get_level(opp);
 	dev_pm_opp_put(opp);
+
+	if (ptdev->devfreq->mt6897) {
+		mt6897_eb_commit(ptdev, freq, level);
+		return 0;
+	}
 
 	/* XAGA: let the GPUEB apply the whole DVFS -- both PLLs, both bucks
 	 * and its private VSRAM rails -- instead of driving CCF and the
@@ -379,11 +425,9 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
 	unsigned long freq = ULONG_MAX;
 	int ret;
 
-	/*
-	 * MT6897: the GPUEB OPP tables differ from MT6895's and are not known
-	 * yet; run at the EB's boot OPP without devfreq.
-	 */
-	if (of_machine_is_compatible("mediatek,mt6897"))
+	/* A device tree without the table: stay at the clock of the GPUEB */
+	if (of_machine_is_compatible("mediatek,mt6897") &&
+	    !device_property_present(dev, "operating-points-v2"))
 		return 0;
 
 	pdevfreq = drmm_kzalloc(&ptdev->base, sizeof(*ptdev->devfreq), GFP_KERNEL);
@@ -391,6 +435,7 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
 		return -ENOMEM;
 
 	ptdev->devfreq = pdevfreq;
+	pdevfreq->mt6897 = of_machine_is_compatible("mediatek,mt6897");
 
 	/* XAGA: optional VSTACK rail for the shader-complex domain. */
 	pdevfreq->vstack = devm_regulator_get_optional(dev, "vstack");
@@ -429,7 +474,10 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
 
 	panthor_devfreq_reset(pdevfreq);
 
-	if (xaga_eb_mode())
+	if (pdevfreq->mt6897)
+		/* Index 0 of the EB table, measured in a shader (2026-12-27) */
+		cur_freq = 1400000000;
+	else if (xaga_eb_mode())
 		/* The EB restored its own boot OPP after POWER_CONTROL. */
 		cur_freq = 219000000;
 	else
@@ -502,7 +550,10 @@ int panthor_devfreq_init(struct panthor_device *ptdev)
 	pdevfreq->gov_data.upthreshold = 45;
 	pdevfreq->gov_data.downdifferential = 5;
 
+	/* No COMMIT on MT6897 until userspace asks for a rate or a governor */
 	pdevfreq->devfreq = devm_devfreq_add_device(dev, &panthor_devfreq_profile,
+						    pdevfreq->mt6897 ?
+						    DEVFREQ_GOV_USERSPACE :
 						    DEVFREQ_GOV_SIMPLE_ONDEMAND,
 						    &pdevfreq->gov_data);
 	if (IS_ERR(pdevfreq->devfreq)) {
