@@ -34,6 +34,16 @@ config MTK_LVTS_THERMAL_DEBUGFS
        help
          Enable this option to debug the internals of the device driver.
 
+config MTK_LVTS_MT6897_RO
+	tristate "Read-only LVTS driver for MediaTek MT6897"
+	depends on HAS_IOMEM && NVMEM
+	help
+	  Enable this option to read the CPU and SoC temperatures of the
+	  MT6897. The preloader programs the LVTS controllers of this chip;
+	  the driver never writes to them.
+
+	  The module will be called lvts_mt6897_ro.
+
 config MTK_SOC_THERMAL_LVTS
 	tristate "LVTS (Low voltage thermal sensor) driver for MediaTek SoCs"
 	depends on HAS_IOMEM
