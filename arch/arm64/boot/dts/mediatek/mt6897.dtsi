@@ -177,6 +177,340 @@
 		method = "smc";
 	};
 
+	/*
+	 * Working table of the GPUEB firmware; opp-level is its index. The firmware
+	 * sets the voltage. Same table as the vendor DTB and the gpueb image.
+	 */
+	gpu_opp_table: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		opp-1400000000 {
+			opp-hz = /bits/ 64 <1400000000>;
+			opp-microvolt = <931250>;
+			opp-level = <0>;
+		};
+		opp-1383000000 {
+			opp-hz = /bits/ 64 <1383000000>;
+			opp-microvolt = <918750>;
+			opp-level = <1>;
+		};
+		opp-1367000000 {
+			opp-hz = /bits/ 64 <1367000000>;
+			opp-microvolt = <918750>;
+			opp-level = <2>;
+		};
+		opp-1351000000 {
+			opp-hz = /bits/ 64 <1351000000>;
+			opp-microvolt = <912500>;
+			opp-level = <3>;
+		};
+		opp-1335000000 {
+			opp-hz = /bits/ 64 <1335000000>;
+			opp-microvolt = <906250>;
+			opp-level = <4>;
+		};
+		opp-1319000000 {
+			opp-hz = /bits/ 64 <1319000000>;
+			opp-microvolt = <900000>;
+			opp-level = <5>;
+		};
+		opp-1303000000 {
+			opp-hz = /bits/ 64 <1303000000>;
+			opp-microvolt = <893750>;
+			opp-level = <6>;
+		};
+		opp-1287000000 {
+			opp-hz = /bits/ 64 <1287000000>;
+			opp-microvolt = <887500>;
+			opp-level = <7>;
+		};
+		opp-1271000000 {
+			opp-hz = /bits/ 64 <1271000000>;
+			opp-microvolt = <881250>;
+			opp-level = <8>;
+		};
+		opp-1255000000 {
+			opp-hz = /bits/ 64 <1255000000>;
+			opp-microvolt = <875000>;
+			opp-level = <9>;
+		};
+		opp-1238000000 {
+			opp-hz = /bits/ 64 <1238000000>;
+			opp-microvolt = <868750>;
+			opp-level = <10>;
+		};
+		opp-1222000000 {
+			opp-hz = /bits/ 64 <1222000000>;
+			opp-microvolt = <862500>;
+			opp-level = <11>;
+		};
+		opp-1206000000 {
+			opp-hz = /bits/ 64 <1206000000>;
+			opp-microvolt = <856250>;
+			opp-level = <12>;
+		};
+		opp-1190000000 {
+			opp-hz = /bits/ 64 <1190000000>;
+			opp-microvolt = <850000>;
+			opp-level = <13>;
+		};
+		opp-1174000000 {
+			opp-hz = /bits/ 64 <1174000000>;
+			opp-microvolt = <843750>;
+			opp-level = <14>;
+		};
+		opp-1158000000 {
+			opp-hz = /bits/ 64 <1158000000>;
+			opp-microvolt = <837500>;
+			opp-level = <15>;
+		};
+		opp-1142000000 {
+			opp-hz = /bits/ 64 <1142000000>;
+			opp-microvolt = <831250>;
+			opp-level = <16>;
+		};
+		opp-1126000000 {
+			opp-hz = /bits/ 64 <1126000000>;
+			opp-microvolt = <825000>;
+			opp-level = <17>;
+		};
+		opp-1110000000 {
+			opp-hz = /bits/ 64 <1110000000>;
+			opp-microvolt = <818750>;
+			opp-level = <18>;
+		};
+		opp-1093000000 {
+			opp-hz = /bits/ 64 <1093000000>;
+			opp-microvolt = <812500>;
+			opp-level = <19>;
+		};
+		opp-1077000000 {
+			opp-hz = /bits/ 64 <1077000000>;
+			opp-microvolt = <806250>;
+			opp-level = <20>;
+		};
+		opp-1061000000 {
+			opp-hz = /bits/ 64 <1061000000>;
+			opp-microvolt = <800000>;
+			opp-level = <21>;
+		};
+		opp-1045000000 {
+			opp-hz = /bits/ 64 <1045000000>;
+			opp-microvolt = <793750>;
+			opp-level = <22>;
+		};
+		opp-1029000000 {
+			opp-hz = /bits/ 64 <1029000000>;
+			opp-microvolt = <787500>;
+			opp-level = <23>;
+		};
+		opp-1013000000 {
+			opp-hz = /bits/ 64 <1013000000>;
+			opp-microvolt = <781250>;
+			opp-level = <24>;
+		};
+		opp-997000000 {
+			opp-hz = /bits/ 64 <997000000>;
+			opp-microvolt = <775000>;
+			opp-level = <25>;
+		};
+		opp-981000000 {
+			opp-hz = /bits/ 64 <981000000>;
+			opp-microvolt = <768750>;
+			opp-level = <26>;
+		};
+		opp-965000000 {
+			opp-hz = /bits/ 64 <965000000>;
+			opp-microvolt = <762500>;
+			opp-level = <27>;
+		};
+		opp-948000000 {
+			opp-hz = /bits/ 64 <948000000>;
+			opp-microvolt = <756250>;
+			opp-level = <28>;
+		};
+		opp-932000000 {
+			opp-hz = /bits/ 64 <932000000>;
+			opp-microvolt = <750000>;
+			opp-level = <29>;
+		};
+		opp-916000000 {
+			opp-hz = /bits/ 64 <916000000>;
+			opp-microvolt = <750000>;
+			opp-level = <30>;
+		};
+		opp-900000000 {
+			opp-hz = /bits/ 64 <900000000>;
+			opp-microvolt = <743750>;
+			opp-level = <31>;
+		};
+		opp-884000000 {
+			opp-hz = /bits/ 64 <884000000>;
+			opp-microvolt = <737500>;
+			opp-level = <32>;
+		};
+		opp-868000000 {
+			opp-hz = /bits/ 64 <868000000>;
+			opp-microvolt = <731250>;
+			opp-level = <33>;
+		};
+		opp-852000000 {
+			opp-hz = /bits/ 64 <852000000>;
+			opp-microvolt = <725000>;
+			opp-level = <34>;
+		};
+		opp-836000000 {
+			opp-hz = /bits/ 64 <836000000>;
+			opp-microvolt = <718750>;
+			opp-level = <35>;
+		};
+		opp-820000000 {
+			opp-hz = /bits/ 64 <820000000>;
+			opp-microvolt = <712500>;
+			opp-level = <36>;
+		};
+		opp-800000000 {
+			opp-hz = /bits/ 64 <800000000>;
+			opp-microvolt = <706250>;
+			opp-level = <37>;
+		};
+		opp-780000000 {
+			opp-hz = /bits/ 64 <780000000>;
+			opp-microvolt = <693750>;
+			opp-level = <38>;
+		};
+		opp-760000000 {
+			opp-hz = /bits/ 64 <760000000>;
+			opp-microvolt = <687500>;
+			opp-level = <39>;
+		};
+		opp-740000000 {
+			opp-hz = /bits/ 64 <740000000>;
+			opp-microvolt = <681250>;
+			opp-level = <40>;
+		};
+		opp-720000000 {
+			opp-hz = /bits/ 64 <720000000>;
+			opp-microvolt = <675000>;
+			opp-level = <41>;
+		};
+		opp-701000000 {
+			opp-hz = /bits/ 64 <701000000>;
+			opp-microvolt = <668750>;
+			opp-level = <42>;
+		};
+		opp-681000000 {
+			opp-hz = /bits/ 64 <681000000>;
+			opp-microvolt = <656250>;
+			opp-level = <43>;
+		};
+		opp-661000000 {
+			opp-hz = /bits/ 64 <661000000>;
+			opp-microvolt = <650000>;
+			opp-level = <44>;
+		};
+		opp-641000000 {
+			opp-hz = /bits/ 64 <641000000>;
+			opp-microvolt = <643750>;
+			opp-level = <45>;
+		};
+		opp-621000000 {
+			opp-hz = /bits/ 64 <621000000>;
+			opp-microvolt = <637500>;
+			opp-level = <46>;
+		};
+		opp-601000000 {
+			opp-hz = /bits/ 64 <601000000>;
+			opp-microvolt = <631250>;
+			opp-level = <47>;
+		};
+		opp-582000000 {
+			opp-hz = /bits/ 64 <582000000>;
+			opp-microvolt = <618750>;
+			opp-level = <48>;
+		};
+		opp-562000000 {
+			opp-hz = /bits/ 64 <562000000>;
+			opp-microvolt = <612500>;
+			opp-level = <49>;
+		};
+		opp-542000000 {
+			opp-hz = /bits/ 64 <542000000>;
+			opp-microvolt = <606250>;
+			opp-level = <50>;
+		};
+		opp-522000000 {
+			opp-hz = /bits/ 64 <522000000>;
+			opp-microvolt = <600000>;
+			opp-level = <51>;
+		};
+		opp-502000000 {
+			opp-hz = /bits/ 64 <502000000>;
+			opp-microvolt = <593750>;
+			opp-level = <52>;
+		};
+		opp-483000000 {
+			opp-hz = /bits/ 64 <483000000>;
+			opp-microvolt = <587500>;
+			opp-level = <53>;
+		};
+		opp-463000000 {
+			opp-hz = /bits/ 64 <463000000>;
+			opp-microvolt = <575000>;
+			opp-level = <54>;
+		};
+		opp-443000000 {
+			opp-hz = /bits/ 64 <443000000>;
+			opp-microvolt = <568750>;
+			opp-level = <55>;
+		};
+		opp-423000000 {
+			opp-hz = /bits/ 64 <423000000>;
+			opp-microvolt = <562500>;
+			opp-level = <56>;
+		};
+		opp-403000000 {
+			opp-hz = /bits/ 64 <403000000>;
+			opp-microvolt = <556250>;
+			opp-level = <57>;
+		};
+		opp-383000000 {
+			opp-hz = /bits/ 64 <383000000>;
+			opp-microvolt = <550000>;
+			opp-level = <58>;
+		};
+		opp-364000000 {
+			opp-hz = /bits/ 64 <364000000>;
+			opp-microvolt = <537500>;
+			opp-level = <59>;
+		};
+		opp-344000000 {
+			opp-hz = /bits/ 64 <344000000>;
+			opp-microvolt = <531250>;
+			opp-level = <60>;
+		};
+		opp-324000000 {
+			opp-hz = /bits/ 64 <324000000>;
+			opp-microvolt = <525000>;
+			opp-level = <61>;
+		};
+		opp-304000000 {
+			opp-hz = /bits/ 64 <304000000>;
+			opp-microvolt = <518750>;
+			opp-level = <62>;
+		};
+		opp-284000000 {
+			opp-hz = /bits/ 64 <284000000>;
+			opp-microvolt = <512500>;
+			opp-level = <63>;
+		};
+		opp-265000000 {
+			opp-hz = /bits/ 64 <265000000>;
+			opp-microvolt = <500000>;
+			opp-level = <64>;
+		};
+	};
+
 	timer {
 		compatible = "arm,armv8-timer";
 		interrupt-parent = <&gic>;
@@ -762,6 +1096,8 @@
 			 */
 			clocks = <&mfg_ref_ck>;
 			clock-names = "core";
+			operating-points-v2 = <&gpu_opp_table>;
+			#cooling-cells = <2>;
 			status = "okay";
 		};
 
@@ -793,11 +1129,13 @@
 			      <0x0 0x13c62004 0x0 0x4>,
 			      <0x0 0x13c62074 0x0 0x4>,
 			      <0x0 0x13c62000 0x0 0x4>,
-			      <0x0 0x13c62078 0x0 0x4>;
+			      <0x0 0x13c62078 0x0 0x4>,
+			      <0x0 0x00112108 0x0 0x4>;
 			reg-names = "gpueb_base", "gpueb_gpr_base",
 				    "gpueb_reg_base", "mbox0_base",
 				    "mbox0_set", "mbox0_clr",
-				    "mbox0_send", "mbox0_recv";
+				    "mbox0_send", "mbox0_recv",
+				    "sysram_oppidx";
 
 			interrupts = <GIC_SPI 588 IRQ_TYPE_LEVEL_HIGH 0>;
 			interrupt-names = "mbox0";
