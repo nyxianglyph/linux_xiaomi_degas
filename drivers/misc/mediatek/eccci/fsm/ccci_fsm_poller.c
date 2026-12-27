@@ -140,7 +140,8 @@ static int fsm_poll_main(void *data)
 			}
 		}
 next:
-		msleep(POLLING_INTERVAL_TIME);
+		/* idle sleep: an uninterruptible one adds 1 to the load average */
+		schedule_timeout_idle(msecs_to_jiffies(POLLING_INTERVAL_TIME));
 	}
 	return 0;
 }
