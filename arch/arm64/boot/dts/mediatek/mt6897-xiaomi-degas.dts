@@ -27,6 +27,7 @@
 #include <dt-bindings/pinctrl/mt6897-pinfunc.h>
 #include <dt-bindings/usb/pd.h>
 #include <dt-bindings/power/mediatek,mt6897-power.h>
+#include <dt-bindings/thermal/thermal.h>
 
 / {
 	model = "Xiaomi 14T";
@@ -235,6 +236,11 @@
 				channel = <12>;
 				avg-num = <256>;
 			};
+
+			screen_therm {
+				channel = <19>;
+				pures = <0>;	/* 100k pull-up */
+			};
 		};
 
 		mt6368_efuse: mt6368-efuse {
@@ -311,6 +317,190 @@
 
 	mt6363-consys {
 		compatible = "mediatek,mt6363-consys";
+	};
+
+	/*
+	 * Channel 19 with an open pull-up is missing on purpose: eccci looks
+	 * for it and tells the modem the board type (phone or EVB) from it.
+	 */
+	mt6363_auxadc: mt6363-auxadc {
+		compatible = "mediatek,mt6363-auxadc";
+		#io-channel-cells = <1>;
+
+		charger_therm {
+			channel = <21>;
+			pures = <0>;	/* 100k pull-up */
+		};
+
+		flash_therm {
+			channel = <22>;
+			pures = <0>;
+		};
+
+		wifi_therm {
+			channel = <23>;
+			pures = <0>;
+		};
+
+		quiet_therm {
+			channel = <24>;
+			pures = <0>;
+		};
+	};
+};
+
+/*
+ * Board thermistors, 100k at 25 C: millidegrees and the PMIC ADC reading in
+ * mV, from the stock DT. The stock table of the charger differs by 0.5 C.
+ */
+#define DEGAS_NTC_MV \
+	(-40000) 1799 (-39000) 1797 (-38000) 1794 (-37000) 1790 (-36000) 1787 (-35000) 1783 \
+	(-34000) 1779 (-33000) 1775 (-32000) 1771 (-31000) 1766 (-30000) 1761 (-29000) 1756 \
+	(-28000) 1751 (-27000) 1745 (-26000) 1739 (-25000) 1733 (-24000) 1726 (-23000) 1719 \
+	(-22000) 1712 (-21000) 1705 (-20000) 1696 (-19000) 1688 (-18000) 1678 (-17000) 1669 \
+	(-16000) 1659 (-15000) 1649 (-14000) 1640 (-13000) 1628 (-12000) 1617 (-11000) 1605 \
+	(-10000) 1592 (-9000) 1580 (-8000) 1567 (-7000) 1554 (-6000) 1539 (-5000) 1526 \
+	(-4000) 1509 (-3000) 1493 (-2000) 1477 (-1000) 1460 0 1445 1000 1427 \
+	2000 1409 3000 1391 4000 1373 5000 1354 6000 1335 7000 1314 \
+	8000 1295 9000 1276 10000 1255 11000 1233 12000 1212 13000 1190 \
+	14000 1169 15000 1147 16000 1125 17000 1104 18000 1082 19000 1059 \
+	20000 1039 21000 1016 22000 993 23000 971 24000 942 25000 920 \
+	26000 899 27000 878 28000 856 29000 835 30000 814 31000 794 \
+	32000 773 33000 753 34000 733 35000 714 36000 694 37000 676 \
+	38000 656 39000 638 40000 620 41000 602 42000 587 43000 570 \
+	44000 551 45000 534 46000 518 47000 503 48000 488 49000 473 \
+	50000 459 51000 444 52000 431 53000 417 54000 404 55000 392 \
+	56000 379 57000 368 58000 356 59000 345 60000 334 61000 323 \
+	62000 313 63000 303 64000 293 65000 284 66000 275 67000 266 \
+	68000 258 69000 250 70000 242 71000 234 72000 226 73000 219 \
+	74000 212 75000 206 76000 199 77000 193 78000 187 79000 181 \
+	80000 175 81000 169 82000 164 83000 159 84000 154 85000 149 \
+	86000 144 87000 140 88000 136 89000 131 90000 127 91000 123 \
+	92000 120 93000 116 94000 112 95000 109 96000 105 97000 102 \
+	98000 99 99000 96 100000 93 101000 90 102000 88 103000 85 \
+	104000 82 105000 80 106000 78 107000 75 108000 73 109000 71 \
+	110000 69 111000 67 112000 65 113000 63 114000 61 115000 59 \
+	116000 58 117000 56 118000 55 119000 53 120000 51 121000 50 \
+	122000 49 123000 47 124000 46 125000 45
+
+/ {
+	charger_ntc: thermal-sensor-charger {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&mt6363_auxadc 21>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <DEGAS_NTC_MV>;
+	};
+
+	flash_ntc: thermal-sensor-flash {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&mt6363_auxadc 22>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <DEGAS_NTC_MV>;
+	};
+
+	wifi_ntc: thermal-sensor-wifi {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&mt6363_auxadc 23>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <DEGAS_NTC_MV>;
+	};
+
+	quiet_ntc: thermal-sensor-quiet {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&mt6363_auxadc 24>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <DEGAS_NTC_MV>;
+	};
+
+	screen_ntc: thermal-sensor-screen {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		io-channels = <&mt6368_auxadc 19>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <DEGAS_NTC_MV>;
+	};
+
+	/*
+	 * Zones without polling are read when somebody asks. The CPU zones have no
+	 * trips: the MCUPM firmware slows the CPUs down near 95 C, and the LVTS
+	 * resets the SoC at 119 C.
+	 */
+	thermal-zones {
+		charger-thermal {
+			thermal-sensors = <&charger_ntc>;
+		};
+
+		flash-thermal {
+			thermal-sensors = <&flash_ntc>;
+		};
+
+		wifi-thermal {
+			thermal-sensors = <&wifi_ntc>;
+		};
+
+		screen-thermal {
+			thermal-sensors = <&screen_ntc>;
+		};
+
+		/*
+		 * Stands in for the case. Stock acts at 43.5 C of an estimate
+		 * from four sensors; the three NTCs among them have no driver.
+		 */
+		quiet-thermal {
+			polling-delay = <5000>;
+			polling-delay-passive = <1000>;
+			thermal-sensors = <&quiet_ntc>;
+
+			trips {
+				quiet_warm: quiet-warm {
+					temperature = <43000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+
+				/* Stock powers off here as well */
+				quiet-crit {
+					temperature = <80000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+
+			/*
+			 * Limits of the stock skin policy: 1.0, 1.7 and 2.0 GHz.
+			 * The 1.3 and 1.4 GHz that a clamp of 400 asks for on
+			 * cpu4-7 stay available. 852 MHz for the GPU.
+			 */
+			cooling-maps {
+				map0 {
+					trip = <&quiet_warm>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT 12>,
+							 <&cpu4 THERMAL_NO_LIMIT 16>,
+							 <&cpu7 THERMAL_NO_LIMIT 14>,
+							 <&gpu THERMAL_NO_LIMIT 34>;
+				};
+			};
+		};
+
+		cpu-little-thermal {
+			thermal-sensors = <&lvts 0>;
+		};
+
+		cpu-mid-thermal {
+			thermal-sensors = <&lvts 1>;
+		};
+
+		cpu-big-thermal {
+			thermal-sensors = <&lvts 2>;
+		};
+
+		soc-thermal {
+			thermal-sensors = <&lvts 3>;
+		};
 	};
 };
 
