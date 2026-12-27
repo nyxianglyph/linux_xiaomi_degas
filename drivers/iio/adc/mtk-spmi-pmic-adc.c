@@ -275,9 +275,9 @@ static int get_auxadc_out(struct pmic_adc_device *adc_dev,
 	if (auxadc_chan->regs->ext_thr_sel) {
 		buf = (ADC_PURES_OPEN << EXT_THR_PURES_SHIFT)
 			| auxadc_chan->regs->src_sel;
-		ret = regmap_update_bits(adc_dev->regmap,
-					 auxadc_chan->regs->ext_thr_sel,
-					 EXT_THR_SEL_MASK, buf);
+		regmap_update_bits(adc_dev->regmap,
+				   auxadc_chan->regs->ext_thr_sel,
+				   EXT_THR_SEL_MASK, buf);
 	}
 
 	return ret;
@@ -361,7 +361,8 @@ static int pmic_adc_read_raw(struct iio_dev *indio_dev,
 	}
 	mutex_unlock(&adc_dev->lock);
 
-	if (ret != -ETIMEDOUT && ret < 0)
+	/* 0 mV after a timeout would be 125 C on a thermistor */
+	if (ret < 0)
 		goto err;
 
 	switch (mask) {
