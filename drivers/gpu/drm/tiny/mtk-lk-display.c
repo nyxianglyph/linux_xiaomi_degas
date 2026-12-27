@@ -531,7 +531,12 @@ static const struct drm_driver lk_drm_driver = {
 	.major = 1,
 	.minor = 0,
 	.fops = &lk_fops,
-	DRM_GEM_DMA_DRIVER_OPS,
+	/*
+	 * No gem_prime_import_sg_table: only our own buffers can be imported.
+	 * A 32 bit device without IOMMU cannot map the GPU's pages, and each
+	 * try logged "swiotlb buffer is full" (2026-12-27).
+	 */
+	.dumb_create = drm_gem_dma_dumb_create,
 	DRM_FBDEV_DMA_DRIVER_OPS,
 };
 
