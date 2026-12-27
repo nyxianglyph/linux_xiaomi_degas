@@ -239,6 +239,11 @@ int mtk_wcn_wlan_func_ctrl(enum ENUM_WLAN_OPID opId)
 		WIFI_ERR_FUNC("WiFi on/off takes more than %d seconds\n", WIFI_PWR_ON_TIMEOUT/1000);
 		bRet = MTK_WCN_BOOL_FALSE;
 	}
+	/* The start at boot does not come from /dev/wmtWifi. A reset only
+	 * brings back a chip that is marked as powered.
+	 */
+	if (bRet)
+		update_wifi_powered_status(opId == WLAN_OPID_FUNC_ON);
 	return bRet;
 }
 EXPORT_SYMBOL(mtk_wcn_wlan_func_ctrl);

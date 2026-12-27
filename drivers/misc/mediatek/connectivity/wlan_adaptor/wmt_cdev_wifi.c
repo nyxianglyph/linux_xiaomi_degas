@@ -205,6 +205,10 @@ int32_t get_wifi_powered_status(void)
 	return powered;
 }
 EXPORT_SYMBOL(get_wifi_powered_status);
+void update_wifi_powered_status(int32_t on)
+{
+	powered = on;
+}
 int32_t get_wifi_process_status(void)
 {
 	WIFI_INFO_FUNC("wifi write status: %d\n", write_processing);

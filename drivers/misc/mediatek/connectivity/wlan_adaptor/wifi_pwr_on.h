@@ -29,6 +29,7 @@ struct MTK_WCN_WLAN_CB_INFO {
 extern int mtk_wcn_wlan_reg(struct MTK_WCN_WLAN_CB_INFO *pWlanCbInfo);
 
 extern uint8_t get_pre_cal_status(void);
+extern void update_wifi_powered_status(int32_t on);
 
 enum ENUM_WLAN_OPID {
 	WLAN_OPID_FUNC_ON = 0,
