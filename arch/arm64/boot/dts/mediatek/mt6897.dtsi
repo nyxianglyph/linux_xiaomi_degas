@@ -111,6 +111,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <338>;
 			performance-domains = <&cpufreq 0>;
+			#cooling-cells = <2>;
 		};
 		cpu1: cpu@1 {
 			device_type = "cpu";
@@ -119,6 +120,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <338>;
 			performance-domains = <&cpufreq 0>;
+			#cooling-cells = <2>;
 		};
 		cpu2: cpu@2 {
 			device_type = "cpu";
@@ -127,6 +129,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <338>;
 			performance-domains = <&cpufreq 0>;
+			#cooling-cells = <2>;
 		};
 		cpu3: cpu@3 {
 			device_type = "cpu";
@@ -135,6 +138,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <338>;
 			performance-domains = <&cpufreq 0>;
+			#cooling-cells = <2>;
 		};
 
 		/* 3x + 1x Cortex-A715 */
@@ -145,6 +149,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1080>;
 			performance-domains = <&cpufreq 1>;
+			#cooling-cells = <2>;
 		};
 		cpu5: cpu@101 {
 			device_type = "cpu";
@@ -153,6 +158,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1080>;
 			performance-domains = <&cpufreq 1>;
+			#cooling-cells = <2>;
 		};
 		cpu6: cpu@102 {
 			device_type = "cpu";
@@ -161,6 +167,7 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1080>;
 			performance-domains = <&cpufreq 1>;
+			#cooling-cells = <2>;
 		};
 		cpu7: cpu@200 {
 			device_type = "cpu";
@@ -169,12 +176,24 @@
 			enable-method = "psci";
 			capacity-dmips-mhz = <1024>;
 			performance-domains = <&cpufreq 2>;
+			#cooling-cells = <2>;
 		};
 	};
 
 	psci {
 		compatible = "arm,psci-1.0";
 		method = "smc";
+	};
+
+	/* Efuse words that the bootloader leaves in /chosen/atag,devinfo */
+	devinfo {
+		compatible = "mediatek,devinfo";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		lvts_calib: calib@310 {
+			reg = <0x310 0x38>;
+		};
 	};
 
 	/*
@@ -740,6 +759,17 @@
 			clock-names = "mm_infra", "disp", "disp1", "ovl", "ovl1",
 				      "audio", "audio-0", "audio-1", "audio-2";
 		};
+
+		/* Temperature sensors of the SoC (AP) and the CPUs (MCU) */
+		lvts: thermal-sensor@10315000 {
+			compatible = "mediatek,mt6897-lvts";
+			reg = <0x0 0x10315000 0x0 0x1000>,
+			      <0x0 0x10316000 0x0 0x1000>;
+			nvmem-cells = <&lvts_calib>;
+			nvmem-cell-names = "calibration";
+			#thermal-sensor-cells = <1>;
+		};
+
 		hwv: syscon@10320000 {
 			compatible = "mediatek,mt6897-hwv", "syscon";
 			reg = <0x0 0x10320000 0x0 0x2000>;
