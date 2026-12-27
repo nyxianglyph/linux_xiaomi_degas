@@ -122,6 +122,11 @@ static bool soc7_0_get_sw_interrupt_status(struct ADAPTER *prAdapter,
 static int wf_pwr_on_consys_mcu(void);
 static int wf_pwr_off_consys_mcu(void);
 
+#if IS_ENABLED(CONFIG_MTK_COMBO_WIFI_6897)
+static void soc7_0LowPowerOwnClear(struct ADAPTER *prAdapter,
+	u_int8_t *pfgResult);
+#endif
+
 /*******************************************************************************
 *                              F U N C T I O N S
 ********************************************************************************
@@ -405,7 +410,11 @@ struct BUS_INFO soc7_0_bus_info = {
 	.wfdmaManualPrefetch = soc7_0asicConnac2xWfdmaManualPrefetch,
 	.lowPowerOwnRead = asicConnac2xLowPowerOwnRead,
 	.lowPowerOwnSet = asicConnac2xLowPowerOwnSet,
+#if IS_ENABLED(CONFIG_MTK_COMBO_WIFI_6897)
+	.lowPowerOwnClear = soc7_0LowPowerOwnClear,
+#else
 	.lowPowerOwnClear = asicConnac2xLowPowerOwnClear,
+#endif
 	.wakeUpWiFi = asicWakeUpWiFi,
 	.processSoftwareInterrupt = asicConnac2xProcessSoftwareInterrupt,
 	.softwareInterruptMcu = asicConnac2xSoftwareInterruptMcu,
@@ -1198,6 +1207,48 @@ static void set_wf_monflg_on_mailbox_wf(void)
 	wf_ioremap_write(CONN_HOST_CSR_TOP_WF_ON_MONFLG_SEL_FR_HIF_ADDR, u4Val);
 }
 
+#if IS_ENABLED(CONFIG_MTK_COMBO_WIFI_6897)
+/* Same steps as the stock MT6897 module. A sleeping MCU can miss the interrupt
+ * of the clear-own write, monitor flag 6 shows that and the write is repeated.
+ */
+static void soc7_0LowPowerOwnClear(struct ADAPTER *prAdapter,
+	u_int8_t *pfgResult)
+{
+	uint32_t value = 0;
+	int retry;
+
+	if (wake_up_conninfra_off() == 0) {
+		/* CONN_CFG_ON_HOST_CSR_IRQ_EN: let the own bits interrupt the MCU */
+		HAL_MCR_WR(prAdapter, 0x7c001600, 0x3ff);
+		HAL_MCR_RD(prAdapter, 0x7c0601a4, &value);
+		HAL_MCR_WR(prAdapter, 0x7c0601a4, value & ~BIT(0));
+	}
+
+	for (retry = 0; retry < 3; retry++) {
+		HAL_MCR_RD(prAdapter, 0x7c060b00, &value);
+		HAL_MCR_WR(prAdapter, 0x7c060b00, value | BIT(0));
+		HAL_MCR_RD(prAdapter, 0x7c060b04, &value);
+		HAL_MCR_WR(prAdapter, 0x7c060b04, (value & ~BITS(0, 4)) | 0x6);
+		HAL_MCR_RD(prAdapter, 0x7c060b14, &value);
+		HAL_MCR_WR(prAdapter, 0x7c060b14, (value & ~BITS(0, 2)) | 0x1);
+
+		HAL_MCR_RD(prAdapter, 0x7c060a10, &value);
+		HAL_MCR_WR(prAdapter, CONNAC2X_BN0_LPCTL_ADDR,
+			   PCIE_LPCR_HOST_CLR_OWN);
+		if (value & BIT(4))	/* the MCU was awake */
+			break;
+
+		udelay(156);
+		HAL_MCR_RD(prAdapter, 0x7c060b10, &value);
+		if ((value & 0x401) != 0x401)
+			break;
+		DBGLOG(HAL, ERROR, "EINT trigger failed [%u]\n", retry);
+	}
+
+	asicConnac2xLowPowerOwnRead(prAdapter, pfgResult);
+}
+#endif
+
 static int wf_pwr_on_consys_mcu(void)
 {
 	int ret = 0;
@@ -1629,6 +1680,14 @@ static int wf_pwr_on_consys_mcu(void)
 	wf_ioremap_read(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, &value);
 	value &= ~CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_CONN_INFRA_WAKEPU_WF_MASK;
 	wf_ioremap_write(CONN_HOST_CSR_TOP_CONN_INFRA_WAKEPU_WF_ADDR, value);
+
+#if IS_ENABLED(CONFIG_MTK_COMBO_WIFI_6897)
+	wf_ioremap_read(0x18060010, &value);
+	if (!(value & PCIE_LPCR_AP_HOST_OWNER_STATE_SYNC)) {
+		DBGLOG(INIT, INFO, "set fw own after mcu idle loop.\n");
+		wf_ioremap_write(0x18060010, PCIE_LPCR_HOST_SET_OWN);
+	}
+#endif
 
 	DBGLOG(INIT, INFO, "wmmcu power-on done.\n");
 	return ret;

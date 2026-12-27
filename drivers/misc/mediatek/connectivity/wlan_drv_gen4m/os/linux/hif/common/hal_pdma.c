@@ -512,8 +512,6 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 		return fgStatus;
 
 	DBGLOG(INIT, TRACE, "DRIVER OWN Start\n");
-	pr_debug("XAGA-OWN: halSetDriverOwn enter fgIsFwOwn=%d\n",
-		  (int)prAdapter->fgIsFwOwn);
 	KAL_REC_TIME_START();
 
 	u4CurrTick = kalGetTimeTick();
@@ -523,89 +521,10 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 	HAL_LP_OWN_CLR(prAdapter, &fgResult);
 	fgResult = FALSE;
 
-	/* v33 (2026-09-20): the vendor halSetDriverOwn(@0x10c278), **before** entering the poll loop,
-	 *   writes `bus_info->fw_own_clear_addr / fw_own_clear_bit` once
-	 *   (vendor BUS_INFO instance @0x320348: +0x54=0x7c060014, +0x58=1,
-	 *    same as our two fields); we write them only in the **success branch**.
-	 *   Added here, plus one try of the 0xB04 command 0x1d used by the vendor dump.
-	 */
-	if (prBusInfo->fw_own_clear_addr) {
-		HAL_MCR_WR(prAdapter, prBusInfo->fw_own_clear_addr,
-			   prBusInfo->fw_own_clear_bit);
-		pr_debug("XAGA-OWN: pre-write fw_own_clear addr=0x%x bit=0x%x\n",
-			  prBusInfo->fw_own_clear_addr,
-			  prBusInfo->fw_own_clear_bit);
-	}
-	{
-		uint32_t xaga_v = 0;
-
-		HAL_MCR_RD(prAdapter, 0x18060B10, &xaga_v);
-		pr_debug("XAGA-OWN: before 0xB04=0x1d, 0xB10=0x%08x\n", xaga_v);
-		HAL_MCR_WR(prAdapter, 0x18060B04, 0x1d);
-		xaga_v = 0;
-		HAL_MCR_RD(prAdapter, 0x18060B10, &xaga_v);
-		pr_debug("XAGA-OWN: after  0xB04=0x1d, 0xB10=0x%08x\n", xaga_v);
-	}
-
-		/* XAGA-LPCTLW2 (v41): distinguish "register not writable" vs "write takes effect but hardware resets the bit".
-	 *   Method: write idle bits the hardware does not drive (bit16 / bit3) and see whether they stick.
-	 *   0x18060014 serves as positive control (the driver itself writes it as fw_own_clear).
-	 */
-	{
-		uint32_t w16 = 0, r16 = 0, w3 = 0, r3 = 0, w8 = 0, r8 = 0;
-		uint32_t ctl_b = 0, ctl_a = 0, b1 = 0, b0 = 0;
-
-		/* positive control: write 1 to IRQ_STAT then read back */
-		HAL_MCR_RD(prAdapter, 0x18060014, &ctl_b);
-		HAL_MCR_WR(prAdapter, 0x18060014, 0x1);
-		HAL_MCR_RD(prAdapter, 0x18060014, &ctl_a);
-		pr_notice("XAGA-LPCTLW2: CTRL 0x18060014 before=%08x after_wr1=%08x\n", ctl_b, ctl_a);
-
-		/* writability: idle bits bit16 / bit3 / bit8 */
-		HAL_MCR_WR(prAdapter, 0x7C060010, 0x00010000);
-		HAL_MCR_RD(prAdapter, 0x7C060010, &r16);
-		HAL_MCR_WR(prAdapter, 0x7C060010, 0x00000008);
-		HAL_MCR_RD(prAdapter, 0x7C060010, &r3);
-		HAL_MCR_WR(prAdapter, 0x7C060010, 0x00000100);
-		HAL_MCR_RD(prAdapter, 0x7C060010, &r8);
-		w16 = r16; w3 = r3; w8 = r8;
-		pr_notice("XAGA-LPCTLW2: LPCTL write_bit16 -> read %08x | write_bit3 -> read %08x | write_bit8 -> read %08x\n",
-			  w16, w3, w8);
-		/* sticky = the corresponding bit reads back as 1 */
-		pr_notice("XAGA-LPCTLW2: sticky? bit16=%d bit3=%d bit8=%d (1=sticky/writable)\n",
-			  !!(w16 & 0x00010000), !!(w3 & 0x8), !!(w8 & 0x100));
-
-		/* the own bit itself */
-		HAL_MCR_WR(prAdapter, 0x7C060010, 0x2);
-		HAL_MCR_RD(prAdapter, 0x7C060010, &b1);
-		HAL_MCR_WR(prAdapter, 0x7C060010, 0x1);
-		HAL_MCR_RD(prAdapter, 0x7C060010, &b0);
-		pr_notice("XAGA-LPCTLW2: after_clr(bit1)=%08x after_set(bit0)=%08x (bit2 stays 1?  %d %d)\n",
-			  b1, b0, !!(b1 & 0x4), !!(b0 & 0x4));
-		/* restore: hand own back to FW */
-		HAL_MCR_WR(prAdapter, 0x7C060010, 0x2);
-	}
-
 	while (1) {
 		if (!prBusInfo->fgCheckDriverOwnInt ||
 		    test_bit(GLUE_FLAG_INT_BIT, &prAdapter->prGlueInfo->ulFlag))
 			HAL_LP_OWN_RD(prAdapter, &fgResult);
-
-		{
-			static uint32_t xaga_last_ms;
-			uint32_t xaga_now = kalGetTimeTick();
-
-			if (xaga_now - xaga_last_ms >= 250) {
-				uint32_t xaga_v = 0xdeadbeef;
-				/* the vendor asicConnac2xLowPowerOwnRead reads exactly this address */
-				HAL_MCR_RD(prAdapter, 0x7C060010, &xaga_v);
-				xaga_last_ms = xaga_now;
-				pr_debug("XAGA-OWN: t=%ums i=%u fgResult=%d LPCTL(0x7C060010)=0x%08x bit2=%d\n",
-					  (unsigned)(xaga_now - u4CurrTick),
-					  (unsigned)i, (int)fgResult, xaga_v,
-					  !!(xaga_v & 0x4));
-			}
-		}
 
 		fgTimeout = ((kalGetTimeTick() - u4CurrTick) >
 			     LP_OWN_BACK_TOTAL_DELAY_MS) ? TRUE : FALSE;
@@ -628,16 +547,6 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 		} else if ((i > LP_OWN_BACK_FAILED_RETRY_CNT) &&
 			   (kalIsCardRemoved(prAdapter->prGlueInfo) ||
 			    fgIsBusAccessFailed || fgTimeout)) {
-			{
-				uint32_t xaga_v = 0xdeadbeef;
-
-				HAL_MCR_RD(prAdapter, 0x7C060010, &xaga_v);
-				pr_notice("XAGA-OWN: TIMEOUT after %ums i=%u fgTimeout=%d LPCTL=0x%08x bit2=%d fgIsFwOwn=%d\n",
-					  (unsigned)(kalGetTimeTick() - u4CurrTick),
-					  (unsigned)i, (int)fgTimeout, xaga_v,
-					  !!(xaga_v & 0x4),
-					  (int)prAdapter->fgIsFwOwn);
-			}
 			halDriverOwnTimeout(prAdapter, u4CurrTick, fgTimeout);
 			fgStatus = FALSE;
 			break;
@@ -687,8 +596,6 @@ u_int8_t halSetDriverOwn(IN struct ADAPTER *prAdapter)
 /*----------------------------------------------------------------------------*/
 void halSetFWOwn(IN struct ADAPTER *prAdapter, IN u_int8_t fgEnableGlobalInt)
 {
-	pr_debug("XAGA-OWN: halSetFWOwn enter fgEnableGlobalInt=%d fgIsFwOwn=%d\n",
-		  (int)fgEnableGlobalInt, (int)prAdapter->fgIsFwOwn);
 	struct BUS_INFO *prBusInfo;
 	struct GL_HIF_INFO *prHifInfo;
 	u_int8_t fgResult;
