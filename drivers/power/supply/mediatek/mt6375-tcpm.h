@@ -1,6 +1,24 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 /* Included by mt6375-charger.c after the field and USB switch helpers. */
 
+/*
+ * Battery temperature limits of the stock charger node (max-charge-temp,
+ * min-charge-temp, jeita_fcc_cfg), in 0.1 degC; the second one of a pair ends
+ * the step. From 0 to 10 degC stock allows 2.3 A, which is above our ichg.
+ */
+#define TEMP_HOT_STOP		600
+#define TEMP_HOT_RESUME		580
+#define TEMP_COLD_STOP		(-100)
+#define TEMP_COLD_RESUME	(-90)
+#define TEMP_WARM_START		471
+#define TEMP_WARM_END		450
+#define TEMP_WARM_CV_MV		4100
+#define TEMP_COOL_START		0
+#define TEMP_COOL_END		10
+#define TEMP_COOL_ICHG_MA	700
+#define TEMP_POLL_MS		10000
+#define TEMP_MAX_ERRORS		3
+
 /* power_lock must be held across each sink/source transition. */
 static int mt6375_tcpm_quiesce(struct mt6375_chg_data *ddata)
 {
@@ -154,16 +172,97 @@ static int mt6375_tcpm_apply_sink(struct mt6375_chg_data *ddata)
 		goto fault;
 	ret = mt6375_chg_field_set(ddata, F_BUCK_EN, 1);
 	if (!ret)
-		ret = mt6375_chg_field_set(ddata, F_CHG_EN, 1);
+		ret = mt6375_chg_field_set(ddata, F_CHG_EN, !ddata->temp_stop);
 	if (ret)
 		goto fault;
 	atomic_set(&ddata->attach, 1);
+	if (ddata->temp_watch)
+		queue_delayed_work(system_freezable_wq, &ddata->temp_work, 0);
 	return 0;
 fault:
 	/* A failed lower limit must not leave the previous high-current sink on. */
 	mt6375_tcpm_stop_sink(ddata);
 	ddata->power_fault = true;
 	return ret;
+}
+
+static int mt6375_tcpm_read_temp(struct mt6375_chg_data *ddata, int *temp)
+{
+	union power_supply_propval val;
+	struct power_supply *gauge;
+	int ret;
+
+	/* Looked up each time: the gauge may probe later or be rebound. */
+	gauge = power_supply_get_by_reference(dev_fwnode(ddata->dev),
+					      "mediatek,battery-gauge");
+	if (IS_ERR_OR_NULL(gauge))
+		return gauge ? PTR_ERR(gauge) : -ENODEV;
+	ret = power_supply_get_property(gauge, POWER_SUPPLY_PROP_TEMP, &val);
+	power_supply_put(gauge);
+	if (!ret)
+		*temp = val.intval;
+	return ret;
+}
+
+/* Runs while a source is attached. Only F_CHG_EN stops: the buck feeds the system. */
+static void mt6375_tcpm_temp_work(struct work_struct *work)
+{
+	struct mt6375_chg_data *ddata = container_of(to_delayed_work(work),
+						     struct mt6375_chg_data,
+						     temp_work);
+	struct mt6375_chg_platform_data *pdata = dev_get_platdata(ddata->dev);
+	bool stop, changed;
+	int ret, temp = 0;
+
+	ret = mt6375_tcpm_read_temp(ddata, &temp);
+	if (!ret) {
+		ddata->temp_errors = 0;
+		if (temp >= TEMP_WARM_START)
+			ddata->temp_warm = true;
+		else if (temp <= TEMP_WARM_END)
+			ddata->temp_warm = false;
+		if (temp <= TEMP_COOL_START)
+			ddata->temp_cool = true;
+		else if (temp >= TEMP_COOL_END)
+			ddata->temp_cool = false;
+	} else {
+		ddata->temp_errors++;
+	}
+
+	mutex_lock(&ddata->power_lock);
+	/* Everything is written on every pass, so a failed transfer is repeated. */
+	mt6375_chg_set_cv(ddata, ddata->temp_warm ?
+			  min_t(u32, pdata->cv, TEMP_WARM_CV_MV) : pdata->cv);
+	mt6375_chg_field_set(ddata, F_CC, ddata->temp_cool ?
+			     min_t(u32, pdata->ichg, TEMP_COOL_ICHG_MA) :
+			     pdata->ichg);
+
+	stop = ddata->temp_stop;
+	if (ret)
+		stop |= ddata->temp_errors >= TEMP_MAX_ERRORS;
+	else if (temp >= TEMP_HOT_STOP || temp <= TEMP_COLD_STOP)
+		stop = true;
+	else if (temp < TEMP_HOT_RESUME && temp > TEMP_COLD_RESUME)
+		stop = false;
+
+	if (atomic_read(&ddata->attach)) {
+		if (stop)
+			mt6375_chg_field_set(ddata, F_CHG_EN, 0);
+		else if (ddata->temp_stop && !ddata->power_fault &&
+			 mt6375_chg_field_set(ddata, F_CHG_EN, 1))
+			stop = true;
+		queue_delayed_work(system_freezable_wq, &ddata->temp_work,
+				   msecs_to_jiffies(TEMP_POLL_MS));
+	}
+	changed = stop != ddata->temp_stop;
+	ddata->temp_stop = stop;
+	mutex_unlock(&ddata->power_lock);
+	if (changed) {
+		dev_notice(ddata->dev,
+			   "charging %s, battery at %d x 0.1 C, read error %d\n",
+			   stop ? "stopped" : "allowed", temp, ret);
+		power_supply_changed(ddata->psy);
+	}
 }
 
 static int mt6375_tcpm_set_property(struct mt6375_chg_data *ddata,

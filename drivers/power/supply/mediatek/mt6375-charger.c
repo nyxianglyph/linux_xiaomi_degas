@@ -119,7 +119,6 @@ enum chg_dev_notifier_events {
 #define TS_VREF		1800
 #define TS_RP		24900
 
-#define RECHG_THRESHOLD		100
 static int mt6375_get_vbus(struct charger_device *chg_dev, u32 *vbus);
 static int mt6375_get_adc(struct charger_device *chg_dev, enum adc_channel chan,
 			  int *min, int *max);
@@ -260,6 +259,13 @@ struct mt6375_chg_data {
 	bool power_fault;
 	bool sink_requested;
 	u32 sink_limit_ua;
+	/* Battery temperature watch in mt6375-tcpm.h; power_lock guards temp_stop. */
+	struct delayed_work temp_work;
+	unsigned int temp_errors;
+	bool temp_watch;
+	bool temp_stop;
+	bool temp_warm;
+	bool temp_cool;
 	struct workqueue_struct *wq;
 	struct work_struct bc12_work;
 	struct delayed_work detect_hvchg_work;
@@ -982,7 +988,8 @@ static int mt6375_chg_set_cv(struct mt6375_chg_data *ddata, u32 mV)
 			   "batprotect enabled, should not set cv\n");
 		goto out;
 	}
-	if (mV <= ddata->cv || mV >= ddata->cv + RECHG_THRESHOLD)
+	/* A battery above the old limit does not restart by itself */
+	if (mV <= ddata->cv)
 		goto out_cv;
 	ret = mt6375_chg_is_charge_done(ddata, &done);
 	if (ret < 0 || !done)
@@ -997,7 +1004,7 @@ out_cv:
 	if (!ret)
 		ddata->cv = mV;
 	if (done && enabled)
-		mt6375_chg_field_set(ddata, F_CHG_EN, true);
+		mt6375_chg_field_set(ddata, F_CHG_EN, !ddata->temp_stop);
 out:
 	mutex_unlock(&ddata->cv_lock);
 	return ret;
@@ -1421,7 +1428,7 @@ static int mt6375_chg_get_property(struct power_supply *psy,
 		if (ret < 0)
 			break;
 		vbus = vbus / 1000;
-		if (vbus > 3600 && _val == 1)
+		if (vbus > 3600 && _val == 1 && !ddata->temp_stop)
 			_val = 4;
 		mt_dbg(ddata->dev, "get mt6375 charger status=%d vbus = %d\n", _val, vbus);
 		val->intval = to_psy_status(_val);
@@ -3092,7 +3099,12 @@ static ssize_t charging_enabled_store(struct device *dev,
 	if (ret < 0)
 		return ret;
 
-	ret = mt6375_chg_field_set(ddata, F_CHG_EN, v ? 1 : 0);
+	mutex_lock(&ddata->power_lock);
+	if (v && ddata->temp_stop)
+		ret = -EBUSY;
+	else
+		ret = mt6375_chg_field_set(ddata, F_CHG_EN, v ? 1 : 0);
+	mutex_unlock(&ddata->power_lock);
 	if (!ret && ddata->psy)
 		power_supply_changed(ddata->psy);
 
@@ -3139,6 +3151,10 @@ static int mt6375_chg_probe(struct platform_device *pdev)
 	ddata->dev = dev;
 	ddata->tcpm_managed = device_property_read_bool(dev, "mediatek,tcpm-managed");
 	ddata->sink_limit_ua = 100000;
+	ddata->temp_watch = ddata->tcpm_managed &&
+			    device_property_present(dev, "mediatek,battery-gauge");
+	/* No charging before the first temperature. */
+	ddata->temp_stop = ddata->temp_watch;
 	mutex_init(&ddata->power_lock);
 	init_completion(&ddata->pe_done);
 	init_completion(&ddata->aicc_done);
@@ -3158,6 +3174,7 @@ static int mt6375_chg_probe(struct platform_device *pdev)
 	INIT_DELAYED_WORK(&ddata->detect_hvchg_work, mt6375_detect_hvchg_work);
 	INIT_DELAYED_WORK(&ddata->rerun_bc12_work, mt6375_rerun_bc12_work);
 	INIT_DELAYED_WORK(&ddata->vbus_check_work, mt6375_chg_vbus_check_work);
+	INIT_DELAYED_WORK(&ddata->temp_work, mt6375_tcpm_temp_work);
 	platform_set_drvdata(pdev, ddata);
 
         ddata->reboot_notifier.notifier_call  =  mt6375_set_shipmode;
@@ -3246,6 +3263,7 @@ out_chgdev:
 out_attr:
 	device_remove_file(ddata->dev, &dev_attr_shipping_mode);
 out_wq:
+	disable_delayed_work_sync(&ddata->temp_work);
 	unregister_reboot_notifier(&ddata->reboot_notifier);
 	destroy_workqueue(ddata->wq);
 out:
@@ -3267,6 +3285,7 @@ static void mt6375_chg_remove(struct platform_device *pdev)
 		unregister_reboot_notifier(&ddata->reboot_notifier);
 		device_remove_file(ddata->dev, &dev_attr_shipping_mode);
 		cancel_delayed_work_sync(&ddata->vbus_check_work);
+		disable_delayed_work_sync(&ddata->temp_work);
 		destroy_workqueue(ddata->wq);
 		mutex_destroy(&ddata->hm_lock);
 		mutex_destroy(&ddata->power_lock);
@@ -3275,6 +3294,16 @@ static void mt6375_chg_remove(struct platform_device *pdev)
 		mutex_destroy(&ddata->attach_lock);
 	}
 }
+
+static int mt6375_chg_suspend(struct device *dev)
+{
+	struct mt6375_chg_data *ddata = dev_get_drvdata(dev);
+
+	/* Nothing watches the battery temperature while the system sleeps. */
+	return ddata->temp_watch && atomic_read(&ddata->attach) ? -EBUSY : 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mt6375_chg_pm_ops, mt6375_chg_suspend, NULL);
 
 static const struct of_device_id __maybe_unused mt6375_chg_of_match[] = {
 	{ .compatible = "mediatek,mt6375-chg", },
@@ -3287,6 +3316,7 @@ static struct platform_driver mt6375_chg_driver = {
 	.remove = mt6375_chg_remove,
 	.driver = {
 		.name = "mt6375-chg",
+		.pm = pm_sleep_ptr(&mt6375_chg_pm_ops),
 		.of_match_table = of_match_ptr(mt6375_chg_of_match),
 	},
 };
