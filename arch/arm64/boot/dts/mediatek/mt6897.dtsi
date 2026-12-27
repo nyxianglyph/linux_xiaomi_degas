@@ -1126,7 +1126,7 @@
 					};
 
 					home {
-						linux,keycodes = <115>;
+						linux,keycodes = <114>;
 					};
 				};
 			};
@@ -1140,7 +1140,7 @@
 			mediatek,key-debounce-ms = <1024>;
 			mediatek,hw-map-num = <72>;
 			mediatek,hw-init-map = <
-				114 249 0 0 0 0 0 0 0
+				115 249 0 0 0 0 0 0 0
 				0 0 0 0 0 0 0 0 0
 				0 0 0 0 0 0 0 0 0
 				0 0 0 0 0 0 0 0 0
