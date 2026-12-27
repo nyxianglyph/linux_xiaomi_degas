@@ -19,6 +19,9 @@
 #define TEMP_POLL_MS		10000
 #define TEMP_MAX_ERRORS		3
 
+/* The board's input voltage limit applies above this battery voltage. */
+#define MIVR_FLOOR_VBAT_UV	4200000
+
 /* power_lock must be held across each sink/source transition. */
 static int mt6375_tcpm_quiesce(struct mt6375_chg_data *ddata)
 {
@@ -186,6 +189,23 @@ fault:
 	return ret;
 }
 
+/*
+ * TCPM asks for 4.4 V on a 5 V source. The chip drops the input when VBUS comes
+ * close to the battery and retries every 128 ms, which drained a 4.35 V battery
+ * on a weak port (2026-12-27). Stock keeps 200 mV between the two as well.
+ */
+static int mt6375_tcpm_set_mivr(struct mt6375_chg_data *ddata)
+{
+	struct mt6375_chg_platform_data *pdata = dev_get_platdata(ddata->dev);
+	u32 mivr = ddata->sink_mivr;
+	int vbat;
+
+	if (mt6375_chg_iio_read(ddata, ADC_CHAN_VBAT, &vbat) < 0 ||
+	    vbat >= MIVR_FLOOR_VBAT_UV)
+		mivr = max(mivr, pdata->mivr);
+	return mt6375_chg_field_set(ddata, F_VMIVR, mivr);
+}
+
 static int mt6375_tcpm_read_temp(struct mt6375_chg_data *ddata, int *temp)
 {
 	union power_supply_propval val;
@@ -251,6 +271,7 @@ static void mt6375_tcpm_temp_work(struct work_struct *work)
 		else if (ddata->temp_stop && !ddata->power_fault &&
 			 mt6375_chg_field_set(ddata, F_CHG_EN, 1))
 			stop = true;
+		mt6375_tcpm_set_mivr(ddata);
 		queue_delayed_work(system_freezable_wq, &ddata->temp_work,
 				   msecs_to_jiffies(TEMP_POLL_MS));
 	}
@@ -296,7 +317,8 @@ static int mt6375_tcpm_set_property(struct mt6375_chg_data *ddata,
 			ret = -EINVAL;
 			break;
 		}
-		ret = mt6375_chg_field_set(ddata, F_VMIVR, val->intval);
+		ddata->sink_mivr = val->intval;
+		ret = mt6375_tcpm_set_mivr(ddata);
 		break;
 	default:
 		/* Legacy direct charging, DP/DM, and fast-charge knobs are excluded. */

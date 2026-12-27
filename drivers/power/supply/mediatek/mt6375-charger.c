@@ -259,6 +259,7 @@ struct mt6375_chg_data {
 	bool power_fault;
 	bool sink_requested;
 	u32 sink_limit_ua;
+	u32 sink_mivr;
 	/* Battery temperature watch in mt6375-tcpm.h; power_lock guards temp_stop. */
 	struct delayed_work temp_work;
 	unsigned int temp_errors;
@@ -2599,7 +2600,7 @@ static irqreturn_t mt6375_fl_pwr_rdy_handler(int irq, void *data)
 {
 	struct mt6375_chg_data *ddata = data;
 
-	dev_err(ddata->dev, "[MT6375_CHG] %s\n", __func__);
+	mt_dbg(ddata->dev, "++\n");
 	mt6375_chg_pwr_rdy_process(ddata);
 	return IRQ_HANDLED;
 }
@@ -3118,6 +3119,7 @@ static int mt6375_chg_probe(struct platform_device *pdev)
 {
 	int i, ret;
 	struct mt6375_chg_data *ddata;
+	struct mt6375_chg_platform_data *pdata;
 	struct device *dev = &pdev->dev;
 	const struct mt6375_chg_field *fds = mt6375_chg_fields;
 
@@ -3151,6 +3153,8 @@ static int mt6375_chg_probe(struct platform_device *pdev)
 	ddata->dev = dev;
 	ddata->tcpm_managed = device_property_read_bool(dev, "mediatek,tcpm-managed");
 	ddata->sink_limit_ua = 100000;
+	pdata = dev_get_platdata(dev);
+	ddata->sink_mivr = pdata->mivr;
 	ddata->temp_watch = ddata->tcpm_managed &&
 			    device_property_present(dev, "mediatek,battery-gauge");
 	/* No charging before the first temperature. */
