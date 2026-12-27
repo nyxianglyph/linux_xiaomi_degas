@@ -9182,7 +9182,8 @@ static void kalDumpMsduReportStats(IN struct ADAPTER *prAdapter)
 	pos += kalSnprintf(buf + pos, u4BufferSize - pos, "Txfail:%u",
 			   report->u4TxFail);
 
-	DBGLOG(HAL, INFO, "%s", buf);
+	/* LOUD: once a second while associated, this fills the console log. */
+	DBGLOG(HAL, LOUD, "%s", buf);
 	kalMemFree(buf, VIR_MEM_TYPE, u4BufferSize);
 #endif
 }
@@ -9253,7 +9254,7 @@ static void kalDumpHifStats(IN struct ADAPTER *prAdapter)
 	pos += kalSnprintf(buf + pos, u4BufferSize - pos,
 			   " txreg[%u] rxreg[%u]", prHifStats->u4TxDataRegCnt,
 			   prHifStats->u4RxDataRegCnt);
-	DBGLOG(HAL, INFO, "%s\n", buf);
+	DBGLOG(HAL, LOUD, "%s\n", buf);
 	kalMemFree(buf, VIR_MEM_TYPE, u4BufferSize);
 }
 
