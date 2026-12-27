@@ -899,11 +899,16 @@ void glResetSubsysRstProcedure(
 	struct timespec64 *rLastTs)
 {
 	bool fgIsTimeout;
+	bool fgWasReady;
 	struct WIFI_VAR *prWifiVar = NULL;
 	struct GLUE_INFO *prGlueInfo = NULL;
 
 	WIPHY_PRIV(wlanGetWiphy(), prGlueInfo);
-	if (prGlueInfo && prGlueInfo->u4ReadyFlag) {
+	/* The caller repeats a failed start, and that one can be up before the
+	 * coredump below ends. Reset only a device that ran before it.
+	 */
+	fgWasReady = prGlueInfo && prGlueInfo->u4ReadyFlag;
+	if (fgWasReady) {
 		prWifiVar = &prAdapter->rWifiVar;
 		if (prWifiVar->fgRstRecover == 1)
 			g_fgRstRecover = TRUE;
@@ -960,9 +965,9 @@ void glResetSubsysRstProcedure(
 			if (g_IsWfsysBusHang == TRUE)
 				DBGLOG(INIT, INFO,
 					"Detect bus hang, do whole chip reset.\n");
-			else if (prGlueInfo && prGlueInfo->u4ReadyFlag) {
+			else if (fgWasReady && prGlueInfo->u4ReadyFlag) {
 #else
-			if (prGlueInfo && prGlueInfo->u4ReadyFlag) {
+			if (fgWasReady && prGlueInfo->u4ReadyFlag) {
 #endif
 				glResetMsgHandler(WMTMSG_TYPE_RESET,
 						  WMTRSTMSG_0P5RESET_START);
@@ -1008,9 +1013,9 @@ void glResetSubsysRstProcedure(
 			if (g_IsWfsysBusHang == TRUE)
 				DBGLOG(INIT, INFO,
 					"Detect bus hang, do whole chip reset.\n");
-			else if (prGlueInfo && prGlueInfo->u4ReadyFlag) {
+			else if (fgWasReady && prGlueInfo->u4ReadyFlag) {
 #else
-			if (prGlueInfo && prGlueInfo->u4ReadyFlag) {
+			if (fgWasReady && prGlueInfo->u4ReadyFlag) {
 #endif
 			glResetMsgHandler(WMTMSG_TYPE_RESET,
 					  WMTRSTMSG_0P5RESET_START);
