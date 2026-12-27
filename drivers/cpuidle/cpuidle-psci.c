@@ -352,7 +352,7 @@ static int psci_idle_init_cpu(struct device *dev, int cpu)
 	struct cpuidle_driver *drv;
 	struct device_node *cpu_node;
 	const char *enable_method;
-	int ret = 0;
+	int i, ret = 0;
 
 	cpu_node = of_cpu_device_node_get(cpu);
 	if (!cpu_node)
@@ -408,6 +408,14 @@ static int psci_idle_init_cpu(struct device *dev, int cpu)
 		pr_err("CPU %d failed to PSCI idle\n", cpu);
 		return ret;
 	}
+
+	/*
+	 * The firmware of the Xiaomi 14T refuses these states until its MCUPM
+	 * has the time. Userspace enables them after that.
+	 */
+	if (of_machine_is_compatible("xiaomi,degas"))
+		for (i = 1; i < drv->state_count; i++)
+			drv->states[i].flags |= CPUIDLE_FLAG_OFF;
 
 	ret = cpuidle_register(drv, NULL);
 	if (ret)
